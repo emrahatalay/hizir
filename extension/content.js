@@ -12,7 +12,7 @@
   // Instagram plays separate video and audio tracks in byte-range pieces: the files it loads
   // are never whole videos, so the post is resolved from its address instead (like YouTube).
   const INSTAGRAM = /(^|\.)instagram\.com$/.test(location.hostname);
-  const INSTAGRAM_POST = /\/(p|reels?|tv)\/([\w-]+)/;
+  const INSTAGRAM_POST = /^(?:\/[\w.]+)?\/(p|reels?|tv)\/([\w-]+)(?:\/|$)/;
   const INSTAGRAM_STORY = /^\/stories\/[^/]+\/\d+/;
   const SHOW_AFTER_PLAY_MS = 4000;
   const HIDE_DELAY_MS = 1500;
@@ -98,25 +98,33 @@
   /** `https://www.instagram.com/reel/CODE/` for a post link or path, else `null`. */
   function instagramPost(path) {
     const match = INSTAGRAM_POST.exec(path ?? "");
-    if (!match) return null;
+    if (!match || match[2] === "audio") return null;
     const type = match[1] === "reels" ? "reel" : match[1];
     return `https://www.instagram.com/${type}/${match[2]}/`;
   }
 
-  /** The post a video belongs to: the open post or reel, else the nearest post link around it. */
+  function linkPost(link) {
+    return instagramPost(new URL(link.href, location.href).pathname);
+  }
+
+  /**
+   * The post a video belongs to. The nearest container that links to exactly one post wins
+   * (a feed item, a grid tile); once a container links to several posts, the open post or reel
+   * in the address bar is used instead. Taking the first link or the address bar alone picked
+   * neighbouring posts, such as a photo above the video or the post a grid sits under.
+   */
   function instagramPage(element) {
     if (INSTAGRAM_STORY.test(location.pathname)) return location.origin + location.pathname;
-    const open = instagramPost(location.pathname);
-    if (open) return open;
+    const tile = element.closest("a[href]");
+    const own = tile && linkPost(tile);
+    if (own) return own;
     let node = element.parentElement;
     for (let depth = 0; node && depth < 20; depth += 1, node = node.parentElement) {
-      for (const link of node.querySelectorAll("a[href]")) {
-        const post = instagramPost(new URL(link.href, location.href).pathname);
-        if (post) return post;
-      }
-      if (node.tagName === "ARTICLE") break;
+      const posts = new Set([...node.querySelectorAll("a[href]")].map(linkPost).filter(Boolean));
+      if (posts.size === 1) return [...posts][0];
+      if (posts.size > 1 || node.tagName === "ARTICLE") break;
     }
-    return null;
+    return instagramPost(location.pathname);
   }
 
   /** What can be downloaded for this element: plain files and things to inspect. */
