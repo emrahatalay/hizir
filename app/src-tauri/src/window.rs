@@ -104,4 +104,6 @@ pub fn on_destroyed(app: &AppHandle) {
     // Background mode: no Dock icon, only the menu bar item.
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }

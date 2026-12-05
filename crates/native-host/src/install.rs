@@ -90,6 +90,7 @@ pub fn uninstall() -> io::Result<()> {
     platform::uninstall()
 }
 
+#[cfg(unix)]
 fn file_name() -> String {
     format!("{HOST_NAME}.json")
 }
@@ -270,6 +271,10 @@ mod platform {
         Ok(vec![path])
     }
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "same signature as the unix version"
+    )]
     pub fn uninstall() -> io::Result<()> {
         for family in [Family::Chromium, Family::Gecko] {
             for browser in browsers(family) {
