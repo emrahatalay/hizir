@@ -2,7 +2,7 @@
 
 | Platform | File |
 |---|---|
-| Windows (x64) | `hizir-*-windows-x64-setup.exe` (or `.msi`) |
+| Windows (x64) | `hizir-*-windows-x64-setup.exe` |
 | macOS Apple Silicon (M1–M4) | `hizir-*-macos-arm64.dmg` |
 | macOS Intel | `hizir-*-macos-x64.dmg` |
 | Linux (x64) | `hizir-*-linux-x64.AppImage`, `.deb` or `.rpm` |

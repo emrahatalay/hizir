@@ -16,7 +16,7 @@ tarayıcı eklentisiyle indirmeleri yakalar.
 ## İndir
 
 Kurulum dosyaları **[Releases](https://github.com/emrahatalay/hizir/releases/latest)** sayfasında:
-Windows (`-windows-x64-setup.exe` / `.msi`), macOS Apple Silicon (`-macos-arm64.dmg`), macOS Intel
+Windows (`-windows-x64-setup.exe`), macOS Apple Silicon (`-macos-arm64.dmg`), macOS Intel
 (`-macos-x64.dmg`), Linux (`.AppImage`, `.deb`, `.rpm`) ve tarayıcı eklentisi (`hizir-extension-*.zip`).
 Paketler henüz imzalı değil: macOS "hasarlı" derse
 `xattr -dr com.apple.quarantine /Applications/Hızır.app`, Windows SmartScreen'de

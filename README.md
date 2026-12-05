@@ -73,7 +73,7 @@ Get the latest installers from **[Releases](https://github.com/emrahatalay/hizir
 
 | Platform | File |
 |---|---|
-| Windows 10/11 (x64) | `hizir-<version>-windows-x64-setup.exe` or `.msi` |
+| Windows 10/11 (x64) | `hizir-<version>-windows-x64-setup.exe` |
 | macOS Apple Silicon | `hizir-<version>-macos-arm64.dmg` |
 | macOS Intel | `hizir-<version>-macos-x64.dmg` |
 | Linux (x64) | `.AppImage`, `.deb` or `.rpm` |

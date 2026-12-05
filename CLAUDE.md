@@ -56,6 +56,8 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Saatlik kota: kota dolunca ortak limiter 1 KB/sn (sıfır değil) | Uyuyan worker saat bitince uyanmazdı; bağlantılar da kopmaz. Saat ilk bayt ile başlar. |
 | Site girişi `Settings::headers_for` ile istek anında eklenir, indirmenin kendi `Authorization`'ı önceliklidir | Kayıtlara parola yazılmaz, giriş değişince eski indirmeler yeni bilgiyle sürer. |
 | Site tarayıcı HTML'i kendi küçük ayrıştırıcısıyla okur (`href`/`src`, `<base>`) | Ek bağımlılık yok; JavaScript ile üretilen bağlantılar görülmez (eklentideki "Tümünü indir" görür). |
+| Linux'ta `productName` "Hizir", Windows'ta yalnızca NSIS (`tauri.{linux,windows}.conf.json`) | deb/rpm paket adı "ı" kabul etmiyor; WiX/MSI 1252 kod sayfasıyla "ı"yı yazamıyor. |
+| Açılışta başlatma `tauri-plugin-autostart` (macOS LaunchAgent, `--hidden`); durum ayarlarda değil işletim sisteminde | Kullanıcı sistem ayarlarından kapatırsa arayüz yine doğru gösterir. |
 | Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
 
 ## Bilinen eksikler
