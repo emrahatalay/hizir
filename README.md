@@ -120,8 +120,12 @@ Gecko için `allowed_extensions` içeren iki ayrı manifest kullanılır. Firefo
 Windows'ta `HKCU\Software\Mozilla\NativeMessagingHosts` kaydını okur. Elle: `hizir-native-host --install`,
 kaldırmak için `--uninstall`.
 
-Eklenti indirmeleri tarayıcıda iptal edip çerez, referrer ve user-agent ile birlikte uygulamaya
-gönderir. Uygulama kapalıysa native host onu arka planda (`--hidden`) başlatır. Uygulamaya
+Eklenti indirmeleri çerez, referrer ve user-agent ile birlikte uygulamaya gönderir. Firefox/Zen'de
+indirme, yanıt başlıklarından (`Content-Disposition: attachment` ya da arşiv, kurulum dosyası gibi
+tarayıcının göstermediği türler) tanınıp tarayıcı başlatmadan durdurulur; tarayıcının indirme
+paneli hiç açılmaz. Chromium'da MV3 buna izin vermediği için indirme başladıktan hemen sonra iptal
+edilir, yakalama açıkken indirme balonu gizlenir (`downloads.ui`). Manifest yüklenirken Chromium
+`webRequestBlocking`, Firefox `downloads.ui` için uyarı gösterir; ikisi de tanımadığını yok sayar. Uygulama kapalıysa native host onu arka planda (`--hidden`) başlatır. Uygulamaya
 ulaşılamazsa ya da ayarlarda yakalama kapalıysa indirme tarayıcıda yeniden başlatılır. Gizli
 pencerelerdeki indirmelere dokunulmaz. Bağlantılarda sağ tık menüsünde **Hızır ile indir** vardır,
 araç çubuğu simgesi yakalamayı açıp kapatır.

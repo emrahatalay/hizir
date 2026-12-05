@@ -34,6 +34,7 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Native host lib + bin, protokol orada | Masaüstü uygulaması aynı tipleri kullanır, ayrı protokol crate'i gerekmez. |
 | Eklenti kimliği manifestteki `key` ile sabit (`njkdkdnhfapbopeapdcakklgdbpcdnfn`) | Host manifestinin `allowed_origins` listesi önceden yazılabilir. Mağaza kimlikleri `install.rs`'e eklenmeli. |
 | Tek eklenti iki tarayıcı ailesi için: `background` hem `service_worker` hem `scripts` içerir | Chrome `service_worker`'ı, Firefox/Zen `scripts`'i kullanır, diğerini yok sayar. Gecko kimliği `hizir@hizir.app`. |
+| Firefox/Zen'de indirme `webRequest` blocking ile başlık aşamasında kesilir; Chromium'da `downloads.setUiOptions` | Tarayıcının indirme paneli açılıp "iptal edildi" göstermesin. Chromium MV3'te blocking yok; JS ile tetiklenen indirmeler (blob) tarayıcıda kalır. |
 | Gecko host manifesti ayrı (`allowed_extensions`), Mozilla klasörüne yazılır | Firefox'un belgelenmiş yolu. Zen 1.25b (macOS) bu klasörü okuyor; geçici yüklenen eklentiyle indirme yakalama elle doğrulandı (2026-12-05). |
 | Sidecar yalnızca `tauri.bundle.conf.json` ile | `externalBin` normal `cargo build/test`'te dosyanın varlığını şart koşar; CI'yi bozmasın. |
 | npm Tauri paketleri crate sürümüne sabit (`api ~2.12`, `plugin-dialog ~2.8`) | Tauri CLI uyumsuz minor sürümlerde derlemeyi reddeder. |

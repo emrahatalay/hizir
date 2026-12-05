@@ -2,9 +2,16 @@
 // event page in Firefox-based browsers (Firefox, Zen, LibreWolf…); only `chrome.*` APIs that
 // both implement with promises are used.
 //
-// Captured downloads are cancelled in the browser and handed to the desktop app through the
-// native messaging host. If the app refuses or cannot be reached, the download is restarted in
-// the browser so nothing is lost.
+// Downloads are handed to the desktop app through the native messaging host before the browser's
+// own download manager shows them:
+// - Firefox/Zen: a blocking `webRequest` listener recognises a download from its response
+//   headers (`Content-Disposition: attachment`, binary types) and cancels the request, so the
+//   browser never starts it.
+// - Chromium: blocking `webRequest` is not available in MV3, so the download is cancelled right
+//   after it starts and the download bubble is hidden while capture is on (`downloads.ui`).
+// If the app refuses or cannot be reached, the download is restarted in the browser so nothing
+// is lost. Chromium warns about `webRequestBlocking` and Firefox about `downloads.ui` when
+// loading the manifest; each ignores the permission it does not know.
 
 const HOST = "app.hizir.native";
 const MENU_ID = "hizir-download";
@@ -88,24 +95,130 @@ async function handOver(url, { fileName, referrer } = {}) {
   if (!response?.ok) throw new Error(response?.error ?? "no response");
 }
 
+/** Chromium only: hides the download bubble while downloads go to Hızır. */
+async function syncDownloadUi() {
+  if (!chrome.downloads.setUiOptions) return;
+  await chrome.downloads.setUiOptions({ enabled: !(await isEnabled()) }).catch(() => {});
+}
+
+let uiTimer = 0;
+/** Lets a download the browser keeps show its bubble, then hides it again. */
+async function showDownloadUiBriefly() {
+  if (!chrome.downloads.setUiOptions) return;
+  await chrome.downloads.setUiOptions({ enabled: true }).catch(() => {});
+  clearTimeout(uiTimer);
+  uiTimer = setTimeout(syncDownloadUi, 10_000);
+}
+
+/** Restarts a download in the browser after the app could not take it. */
+async function giveBack(url, error) {
+  console.warn("Hızır: handing back to the browser:", error.message);
+  returned.add(url);
+  await showDownloadUiBriefly();
+  await chrome.downloads.download({ url });
+}
+
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (returned.delete(item.url) || returned.delete(url)) return;
   // Private windows stay private; blob:/data: URLs only exist inside the browser.
-  if (item.incognito || !/^https?:/i.test(url) || item.state !== "in_progress") return;
+  if (item.incognito || !/^https?:/i.test(url) || item.state !== "in_progress") {
+    await showDownloadUiBriefly();
+    return;
+  }
   if (!(await isEnabled())) return;
 
   await chrome.downloads.cancel(item.id).catch(() => {});
+  await chrome.downloads.erase({ id: item.id }).catch(() => {});
   try {
     await handOver(url, { fileName: baseName(item.filename), referrer: item.referrer });
-    await chrome.downloads.erase({ id: item.id });
   } catch (error) {
-    console.warn("Hızır: handing back to the browser:", error.message);
-    await chrome.downloads.erase({ id: item.id }).catch(() => {});
-    returned.add(url);
-    await chrome.downloads.download({ url });
+    await giveBack(url, error);
   }
 });
+
+// Firefox/Zen: catch downloads before the browser starts them.
+const isGecko = typeof browser !== "undefined" && typeof browser.runtime?.getBrowserInfo === "function";
+
+/** Types a browser does not display, so a navigation to them is a download. */
+const DOWNLOAD_TYPES = new Set([
+  "application/octet-stream",
+  "application/zip",
+  "application/x-zip-compressed",
+  "application/x-7z-compressed",
+  "application/x-rar-compressed",
+  "application/vnd.rar",
+  "application/x-tar",
+  "application/gzip",
+  "application/x-gzip",
+  "application/x-bzip2",
+  "application/x-xz",
+  "application/zstd",
+  "application/x-msdownload",
+  "application/x-msdos-program",
+  "application/x-msi",
+  "application/x-apple-diskimage",
+  "application/vnd.debian.binary-package",
+  "application/x-rpm",
+  "application/x-redhat-package-manager",
+  "application/vnd.android.package-archive",
+  "application/x-iso9660-image",
+  "application/java-archive",
+  "application/x-bittorrent",
+]);
+
+/** `filename*=UTF-8''…` or `filename="…"` from `Content-Disposition`. */
+function dispositionName(value) {
+  const encoded = /filename\*\s*=\s*(?:[\w-]+'[^']*')?"?([^";]+)"?/i.exec(value);
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1]);
+    } catch {
+      return encoded[1];
+    }
+  }
+  return /filename\s*=\s*"?([^";]+)"?/i.exec(value)?.[1]?.trim() || undefined;
+}
+
+/** The file name when the response is a download, otherwise `null`. */
+function downloadOf(details) {
+  if (details.method !== "GET" || details.statusCode < 200 || details.statusCode >= 300) {
+    return null;
+  }
+  const disposition = header(details.responseHeaders, "content-disposition") ?? "";
+  const type = (header(details.responseHeaders, "content-type") ?? "").split(";")[0].trim();
+  const attachment = /^\s*attachment/i.test(disposition);
+  if (!attachment && !DOWNLOAD_TYPES.has(type.toLowerCase())) return null;
+  return { fileName: dispositionName(disposition) };
+}
+
+if (isGecko) {
+  chrome.webRequest.onHeadersReceived.addListener(
+    async (details) => {
+      if (details.incognito || returned.delete(details.url)) return {};
+      const download = downloadOf(details);
+      if (!download || !(await isEnabled())) return {};
+      // The request is cancelled before Firefox shows its download panel.
+      handOver(details.url, {
+        fileName: download.fileName,
+        referrer: details.originUrl || details.documentUrl,
+      })
+        .then(() => closeBlankTab(details))
+        .catch((error) => giveBack(details.url, error));
+      return { cancel: true };
+    },
+    { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame"] },
+    ["blocking", "responseHeaders"],
+  );
+}
+
+/** A download link opened in a new tab leaves it empty after the request is cancelled. */
+async function closeBlankTab(details) {
+  if (details.type !== "main_frame" || details.tabId < 0) return;
+  const tab = await chrome.tabs.get(details.tabId).catch(() => null);
+  // Only a tab known to be empty: without host access `url` is missing, and that tab stays.
+  if (tab?.url === "about:blank") await chrome.tabs.remove(tab.id);
+}
 
 chrome.contextMenus.onClicked.addListener(async (info) => {
   if (info.menuItemId !== MENU_ID) return;
@@ -127,6 +240,7 @@ chrome.action.onClicked.addListener(async () => {
   }
   await chrome.storage.local.set({ enabled: enable });
   await showState();
+  await syncDownloadUi();
 });
 
 async function setUp() {
@@ -139,6 +253,7 @@ async function setUp() {
     targetUrlPatterns: ["http://*/*", "https://*/*"],
   });
   await showState();
+  await syncDownloadUi();
 }
 
 chrome.runtime.onInstalled.addListener(setUp);

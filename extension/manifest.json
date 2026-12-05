@@ -8,11 +8,13 @@
   "minimum_chrome_version": "116",
   "permissions": [
     "downloads",
+    "downloads.ui",
     "contextMenus",
     "nativeMessaging",
     "cookies",
     "storage",
-    "webRequest"
+    "webRequest",
+    "webRequestBlocking"
   ],
   "host_permissions": [
     "<all_urls>"
