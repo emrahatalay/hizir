@@ -4,7 +4,7 @@
   import DownloadRow from "./DownloadRow.svelte";
   import Icon from "../atoms/Icon.svelte";
   import { t } from "../i18n/index.svelte";
-  import { downloads } from "../stores/downloads.svelte";
+  import { aggregate, downloads } from "../stores/downloads.svelte";
 
   const ROW_HEIGHT = 60;
   const OVERSCAN = 6;
@@ -12,12 +12,12 @@
   let scrollTop = $state(0);
   let viewport = $state(0);
 
-  const ids = $derived(downloads.visible);
+  const items = $derived(downloads.items);
   const first = $derived(Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN));
   const last = $derived(
-    Math.min(ids.length, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN),
+    Math.min(items.length, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN),
   );
-  const slice = $derived(ids.slice(first, last));
+  const slice = $derived(items.slice(first, last));
 
   function onscroll(event: Event): void {
     const element = event.currentTarget as HTMLElement;
@@ -28,7 +28,7 @@
   }
 </script>
 
-{#if ids.length === 0}
+{#if items.length === 0}
   <div class="empty">
     <div class="badge"><Icon name="download" size={28} /></div>
     <h2>{t("empty.title")}</h2>
@@ -36,10 +36,15 @@
   </div>
 {:else}
   <div class="viewport" bind:clientHeight={viewport} {onscroll}>
-    <div class="spacer" style:height="{ids.length * ROW_HEIGHT}px">
+    <div class="spacer" style:height="{items.length * ROW_HEIGHT}px">
       <div class="window" style:transform="translateY({first * ROW_HEIGHT}px)">
-        {#each slice as id (id)}
-          {#if downloads.rows[id]}<DownloadRow row={downloads.rows[id]} />{/if}
+        {#each slice as item (item.key)}
+          {@const parts = item.ids.map((id) => downloads.rows[id]).filter(Boolean)}
+          {#if parts.length === 1 && !parts[0].group}
+            <DownloadRow row={parts[0]} />
+          {:else if parts.length > 0}
+            <DownloadRow row={aggregate(parts)} ids={item.ids} />
+          {/if}
         {/each}
       </div>
     </div>

@@ -40,6 +40,18 @@ pub struct Checksum {
     pub expected: String,
 }
 
+/// Downloads that make up one file (the tracks of a media download). The UI shows them as a
+/// single row named `name`; the group is cleared once they are combined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DownloadGroup {
+    /// Unique per group.
+    pub key: String,
+    /// File name of the combined result.
+    pub name: String,
+}
+
 /// A download added by the user.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -58,6 +70,7 @@ pub struct NewDownload {
     pub speed_limit: Option<u64>,
     pub checksum: Option<Checksum>,
     pub start_paused: bool,
+    pub group: Option<DownloadGroup>,
 }
 
 /// Persistent state of a download: the SQLite row and the engine's in-memory copy.
@@ -82,6 +95,7 @@ pub struct DownloadRecord {
     pub checksum: Option<Checksum>,
     pub created_at: i64,
     pub finished_at: Option<i64>,
+    pub group: Option<DownloadGroup>,
 }
 
 impl DownloadRecord {
@@ -121,6 +135,7 @@ impl DownloadRecord {
             downloaded: self.downloaded,
             created_at: self.created_at,
             finished_at: self.finished_at,
+            group: self.group.clone(),
         }
     }
 }
@@ -144,6 +159,7 @@ pub struct DownloadView {
     pub created_at: i64,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub finished_at: Option<i64>,
+    pub group: Option<DownloadGroup>,
 }
 
 /// Periodic save: only the progress fields that change.

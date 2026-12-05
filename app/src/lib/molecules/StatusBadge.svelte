@@ -1,9 +1,9 @@
 <script lang="ts">
   import Badge from "../atoms/Badge.svelte";
-  import type { DownloadState } from "../api/bindings/DownloadState";
+  import type { RowState } from "../stores/downloads.svelte";
   import { t, type MessageKey } from "../i18n/index.svelte";
 
-  let { state }: { state: DownloadState } = $props();
+  let { state }: { state: RowState } = $props();
 
   const tones = {
     queued: "neutral",
@@ -12,6 +12,7 @@
     completed: "success",
     failed: "danger",
     cancelled: "neutral",
+    merging: "accent",
   } as const;
 </script>
 

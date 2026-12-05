@@ -7,9 +7,11 @@
   import { formatBytes, progressRatio } from "../format/format";
   import { i18n, t } from "../i18n/index.svelte";
   import { errorMessage, perform } from "../stores/actions";
-  import type { Row } from "../stores/downloads.svelte";
+  import type { DownloadId } from "../api/bindings/DownloadId";
+  import type { DisplayRow } from "../stores/downloads.svelte";
 
-  let { row }: { row: Row } = $props();
+  /** `ids`: the parts behind a grouped row; actions apply to all of them. */
+  let { row, ids }: { row: DisplayRow; ids?: DownloadId[] } = $props();
 
   const tone = $derived(
     row.state === "completed"
@@ -18,15 +20,19 @@
         ? "danger"
         : row.state === "paused"
           ? "warning"
-          : row.state === "running"
+          : row.state === "running" || row.state === "merging"
             ? "accent"
             : "muted",
   );
-  const ratio = $derived(row.state === "completed" ? 1 : progressRatio(row.downloaded, row.size));
+  const ratio = $derived(
+    row.state === "completed" || row.state === "merging"
+      ? 1
+      : progressRatio(row.downloaded, row.size),
+  );
   const sizeText = $derived(
     row.size === null
       ? `${formatBytes(row.downloaded, i18n.language)} · ${t("row.unknownSize")}`
-      : row.state === "completed"
+      : row.state === "completed" || row.state === "merging"
         ? formatBytes(row.size, i18n.language)
         : `${formatBytes(row.downloaded, i18n.language)} / ${formatBytes(row.size, i18n.language)}`,
   );
@@ -52,7 +58,7 @@
       {/if}
     </div>
   </div>
-  <DownloadActions state={row.state} onaction={(action) => perform(row, action)} />
+  <DownloadActions state={row.state} onaction={(action) => perform(row, action, ids)} />
 </div>
 
 <style>

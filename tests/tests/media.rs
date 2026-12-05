@@ -217,6 +217,12 @@ async fn chosen_quality_is_downloaded_and_remuxed() {
     let ids = setup.media.grab(&query, &choice.id).await.unwrap();
     assert_eq!(ids.len(), 1);
     let id: DownloadId = ids[0];
+    let part = setup.engine.view(id).await.unwrap().unwrap();
+    assert_eq!(
+        part.group.map(|group| group.name).as_deref(),
+        Some("My_ Clip.mp4"),
+        "parts are shown as one row under the final name"
+    );
     // The part completes first; the job then renames the download to the combined file.
     let combined = wait_for(&mut setup.events, |view| {
         view.id == id
@@ -227,6 +233,10 @@ async fn chosen_quality_is_downloaded_and_remuxed() {
                 .is_some_and(|name| !name.contains(".part"))
     })
     .await;
+    assert_eq!(
+        combined.group, None,
+        "a combined file is an ordinary download"
+    );
     let name = combined.file_name.unwrap();
     assert_eq!(name, "My_ Clip.mp4");
     assert_eq!(combined.size, Some(SIZE));

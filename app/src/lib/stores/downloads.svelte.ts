@@ -9,11 +9,44 @@ import type { ProgressPatch } from "../api/bindings/ProgressPatch";
 
 export type Row = DownloadView & { speed: number; eta: number; connections: number };
 export type Filter = "all" | "active" | "finished";
+/** `merging`: every part of a group finished and the tracks are being combined. */
+export type RowState = DownloadState | "merging";
+/** What one line of the list shows: a download, or the parts of a group added up. */
+export type DisplayRow = Omit<Row, "state"> & { state: RowState };
+/** One line of the list: a single download, or every part of a group. */
+export type Item = { key: string; ids: DownloadId[] };
 
 const PAGE = 100;
 const FINISHED: DownloadState[] = ["completed", "cancelled"];
 
-export const isFinished = (state: DownloadState) => FINISHED.includes(state);
+export const isFinished = (state: RowState) => state !== "merging" && FINISHED.includes(state);
+
+/** The state a group shows: a failure or activity in any part wins over the others. */
+export function groupState(states: DownloadState[]): RowState {
+  for (const state of ["failed", "running", "queued", "paused"] as const) {
+    if (states.includes(state)) return state;
+  }
+  return states.every((state) => state === "completed") ? "merging" : "cancelled";
+}
+
+/** Adds up the parts of a group into one row named after the combined file. */
+export function aggregate(parts: Row[]): DisplayRow {
+  const first = parts[0];
+  const sizes = parts.map((part) => part.size);
+  return {
+    ...first,
+    fileName: first.group?.name ?? first.fileName,
+    state: groupState(parts.map((part) => part.state)),
+    error: parts.find((part) => part.error)?.error ?? null,
+    size: sizes.every((size) => size !== null)
+      ? sizes.reduce<number>((total, size) => total + (size ?? 0), 0)
+      : null,
+    downloaded: parts.reduce((total, part) => total + part.downloaded, 0),
+    speed: parts.reduce((total, part) => total + part.speed, 0),
+    eta: Math.max(...parts.map((part) => part.eta)),
+    connections: parts.reduce((total, part) => total + part.connections, 0),
+  };
+}
 
 function toRow(view: DownloadView, previous?: Row): Row {
   const live = view.state === "running";
@@ -39,13 +72,43 @@ export class DownloadStore {
   // eslint-disable-next-line no-unused-private-class-members
   #frame = 0;
 
-  visible: DownloadId[] = $derived.by(() => {
-    if (this.filter === "all") return this.ids;
+  /** Lines of the list, newest first; parts of a group share one line. Reads only `group` and
+   *  `state`, so progress patches do not rebuild it. */
+  items: Item[] = $derived.by(() => {
+    const items: Item[] = [];
+    // A local lookup inside a derived computation; nothing renders from it.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const groups = new Map<string, Item>();
+    for (const id of this.ids) {
+      const key = this.rows[id]?.group?.key;
+      if (key === undefined) {
+        items.push({ key: String(id), ids: [id] });
+        continue;
+      }
+      const existing = groups.get(key);
+      if (existing) {
+        existing.ids.push(id);
+      } else {
+        const item = { key: `group:${key}`, ids: [id] };
+        groups.set(key, item);
+        items.push(item);
+      }
+    }
+    // Parts are listed in the order they were added (video first).
+    for (const item of groups.values()) item.ids.sort((a, b) => a - b);
+    if (this.filter === "all") return items;
     const finished = this.filter === "finished";
-    return this.ids.filter((id) => isFinished(this.rows[id].state) === finished);
+    return items.filter((item) => isFinished(this.itemState(item)) === finished);
   });
 
   activeCount = $derived(this.ids.filter((id) => this.rows[id]?.state === "running").length);
+
+  itemState(item: Item): RowState {
+    if (item.ids.length === 1 && !this.rows[item.ids[0]]?.group) {
+      return this.rows[item.ids[0]].state;
+    }
+    return groupState(item.ids.map((id) => this.rows[id].state));
+  }
 
   async load(): Promise<void> {
     const [active, finished] = await Promise.all([api.snapshot(), api.finished(null, PAGE)]);

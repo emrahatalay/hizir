@@ -12,8 +12,8 @@ mod state;
 
 pub use category::Category;
 pub use download::{
-    Checkpoint, Checksum, Connections, DownloadId, DownloadRecord, DownloadView, HashAlgorithm,
-    NewDownload,
+    Checkpoint, Checksum, Connections, DownloadGroup, DownloadId, DownloadRecord, DownloadView,
+    HashAlgorithm, NewDownload,
 };
 pub use error::{EngineError, FailureReason, FetchError, StorageError, StoreError};
 pub use events::{LifecycleEvent, ProgressPatch};

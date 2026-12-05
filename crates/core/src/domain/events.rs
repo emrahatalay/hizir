@@ -36,6 +36,7 @@ impl ProgressPatch {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[allow(clippy::large_enum_variant)] // short-lived, sent a few times per state change
 pub enum LifecycleEvent {
     /// Added, or its state or summary changed.
     Upserted(DownloadView),

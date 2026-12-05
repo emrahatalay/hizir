@@ -41,6 +41,7 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | HLS/DASH sahte şemalarla (`hls+https`, `dash+https`) `SegmentedFetcher`'a gider | Segmentler tek sanal dosya; boyutlar paralel probe ile (16 eşzamanlı) öğrenilince Range'ler parçalara eşlenir. Boyut bilinmezse sıralı indirilir. |
 | `yt-dlp` yalnızca çözer, indirmez; `ffmpeg -c copy` birleştirir; ikisi de sistemden (`ToolFinder`) | Hızır'ın çok bağlantılı motoru kullanılır, paket küçük kalır, araçlar ayrı güncellenir. googlevideo Range'i destekliyor (206 doğrulandı). |
 | YouTube ses seçimi: stereo AAC/Opus, `-drc` ve 5.1/AC-3 en sona | Gerçek format listesinde "en yüksek bit hızı" 5.1 veya E-AC-3 seçiyordu. |
+| Medya parçaları `DownloadGroup` ile tek satır; birleşince grup temizlenir | Kullanıcı `.partN` dosyalarını görmez; satır toplam boyut/hız gösterir, hepsi bitince "Birleştiriliyor". Gruplama arayüzde (`items`), motor parçaları ayrı indirir. |
 | Medya parçalarının "tamamlandı" bildirimi gösterilmez (`*.partN.ext`) | Kullanıcı yalnızca birleşmiş dosya için bildirim alır; parça hatası yine bildirilir. |
 | Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
 

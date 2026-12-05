@@ -14,6 +14,7 @@ export const en = {
   "state.completed": "Completed",
   "state.failed": "Failed",
   "state.cancelled": "Cancelled",
+  "state.merging": "Combining",
   "action.pause": "Pause",
   "action.resume": "Resume",
   "action.restart": "Start over",

@@ -1,11 +1,11 @@
 <script lang="ts">
   import Button from "../atoms/Button.svelte";
-  import type { DownloadState } from "../api/bindings/DownloadState";
+  import type { RowState } from "../stores/downloads.svelte";
   import { t } from "../i18n/index.svelte";
 
   export type Action = "pause" | "resume" | "restart" | "cancel" | "remove" | "open" | "reveal";
 
-  let { state, onaction }: { state: DownloadState; onaction: (action: Action) => void } = $props();
+  let { state, onaction }: { state: RowState; onaction: (action: Action) => void } = $props();
 </script>
 
 <div class="actions">
@@ -51,7 +51,9 @@
       onclick={() => onaction("reveal")}
     />
   {/if}
-  {#if state === "completed" || state === "cancelled"}
+  {#if state === "merging"}
+    <!-- Nothing to control while ffmpeg combines the tracks (a few seconds). -->
+  {:else if state === "completed" || state === "cancelled"}
     <Button
       variant="ghost"
       iconOnly

@@ -16,6 +16,7 @@ export const tr: Record<MessageKey, string> = {
   "state.completed": "Tamamlandı",
   "state.failed": "Başarısız",
   "state.cancelled": "İptal edildi",
+  "state.merging": "Birleştiriliyor",
   "action.pause": "Duraklat",
   "action.resume": "Sürdür",
   "action.restart": "Baştan başla",

@@ -339,6 +339,8 @@ impl Engine {
         record.file_name = Some(file_name);
         record.size = Some(size);
         record.downloaded = size;
+        // The parts became one file: it is shown as an ordinary download from now on.
+        record.group = None;
         self.inner.deps.store.update(&record).await?;
         self.inner.emit(&LifecycleEvent::Upserted(record.view()));
         Ok(())
@@ -445,6 +447,7 @@ impl Inner {
             checksum: new.checksum,
             created_at: self.deps.clock.unix_seconds(),
             finished_at: None,
+            group: new.group,
         })
     }
 

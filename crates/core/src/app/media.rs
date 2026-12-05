@@ -9,7 +9,10 @@
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -18,8 +21,8 @@ use tokio::sync::mpsc;
 use super::{Engine, task::sanitize};
 use crate::{
     domain::{
-        ChoiceNote, DownloadId, DownloadState, LifecycleEvent, MediaError, MediaInfo, MediaJob,
-        MediaOption, MediaQuery, NewDownload, ProgressPatch, ResolvedMedia,
+        ChoiceNote, DownloadGroup, DownloadId, DownloadState, LifecycleEvent, MediaError,
+        MediaInfo, MediaJob, MediaOption, MediaQuery, NewDownload, ProgressPatch, ResolvedMedia,
     },
     ports::{EventSink, MediaJobStore, MediaResolver, Muxer},
 };
@@ -208,6 +211,10 @@ impl MediaService {
 
         let output_name = format!("{base}.{}", plan.output_extension);
         let directory = engine.directory_for(&output_name);
+        let group = DownloadGroup {
+            key: group_key(),
+            name: output_name.clone(),
+        };
         // Parts start paused so none can finish before its job is stored.
         let mut parts = Vec::with_capacity(plan.streams.len());
         for (index, stream) in plan.streams.iter().enumerate() {
@@ -218,6 +225,7 @@ impl MediaService {
                     directory: Some(directory.clone()),
                     file_name: Some(format!("{base}.part{}.{}", index + 1, stream.extension)),
                     start_paused: true,
+                    group: Some(group.clone()),
                     ..NewDownload::default()
                 })
                 .await;
@@ -370,6 +378,18 @@ impl EventSink for CompletionTap {
 }
 
 /// A file name from a page title: no reserved characters, bounded length.
+/// Unique within this machine: wall-clock nanoseconds plus a process counter.
+fn group_key() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    format!(
+        "media-{nanos:x}-{}",
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 fn base_name(title: &str) -> String {
     let cleaned = sanitize(title.trim());
     let trimmed: String = cleaned.chars().take(150).collect();

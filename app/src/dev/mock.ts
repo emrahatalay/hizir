@@ -42,9 +42,18 @@ const view = (
   downloaded: done,
   createdAt: now - id * 60_000,
   finishedAt: state === "completed" ? now - id * 30_000 : null,
+  group: null,
+});
+
+/** The video and audio tracks of one media download. */
+const part = (view: DownloadView): DownloadView => ({
+  ...view,
+  group: { key: "media-demo", name: "Big Buck Bunny.mp4" },
 });
 
 const active = [
+  part(view(8, "Big Buck Bunny.part1.mp4", "running", 182 * MIB, 73 * MIB)),
+  part(view(9, "Big Buck Bunny.part2.m4a", "completed", 14 * MIB, 14 * MIB)),
   view(6, "ubuntu-26.04-desktop-amd64.iso", "running", 6200 * MIB, 2100 * MIB),
   view(5, "big-dataset.tar.zst", "running", 1800 * MIB, 1500 * MIB),
   view(4, "movie-trailer-4k.mp4", "paused", 900 * MIB, 120 * MIB),
@@ -78,6 +87,7 @@ mockIPC(
 
 // Fake live progress for the running rows.
 const progress = new Map([
+  [8, 73 * MIB],
   [6, 2100 * MIB],
   [5, 1500 * MIB],
 ]);
