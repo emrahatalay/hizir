@@ -7,4 +7,4 @@ import type { FailureReason } from "./FailureReason";
 /**
  * Summary sent to the UI (live speed/ETA arrive via [`super::ProgressPatch`]).
  */
-export type DownloadView = { id: DownloadId, url: string, fileName: string | null, directory: string, state: DownloadState, error: FailureReason | null, size: number | null, downloaded: number, createdAt: number, finishedAt: number | null, group: DownloadGroup | null, };
+export type DownloadView = { id: DownloadId, url: string, fileName: string | null, directory: string, state: DownloadState, error: FailureReason | null, size: number | null, downloaded: number, createdAt: number, finishedAt: number | null, group: DownloadGroup | null, queue: number, };

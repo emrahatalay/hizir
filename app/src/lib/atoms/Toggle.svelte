@@ -1,9 +1,18 @@
 <script lang="ts">
-  let { checked = $bindable(false), label }: { checked?: boolean; label: string } = $props();
+  let {
+    checked = $bindable(false),
+    label,
+    onchange,
+  }: { checked?: boolean; label: string; onchange?: (checked: boolean) => void } = $props();
 </script>
 
 <label class="toggle">
-  <input type="checkbox" role="switch" bind:checked />
+  <input
+    type="checkbox"
+    role="switch"
+    bind:checked
+    onchange={(event) => onchange?.(event.currentTarget.checked)}
+  />
   <span class="track" aria-hidden="true"><span class="thumb"></span></span>
   <span class="label">{label}</span>
 </label>

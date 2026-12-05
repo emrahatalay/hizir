@@ -6,7 +6,7 @@ import type { DownloadView } from "../lib/api/bindings/DownloadView";
 import type { Settings } from "../lib/api/bindings/Settings";
 
 const MIB = 1024 * 1024;
-const now = Date.now();
+const now = Math.floor(Date.now() / 1000);
 
 let settings: Settings = {
   theme: "system",
@@ -25,6 +25,23 @@ let settings: Settings = {
   proxy: null,
   confirmDownloads: true,
   showProgressWindow: true,
+  categories: [
+    {
+      id: "c1",
+      name: "Disk imajları",
+      extensions: ["iso", "img"],
+      hosts: [],
+      directory: null,
+    },
+  ],
+  queues: [
+    {
+      id: 1,
+      name: "Gece",
+      maxConcurrent: 2,
+      window: { startMinute: 23 * 60, stopMinute: 7 * 60, days: 0x7f },
+    },
+  ],
 };
 
 const view = (
@@ -42,9 +59,10 @@ const view = (
   error: state === "failed" ? { kind: "http", detail: 404 } : null,
   size,
   downloaded: done,
-  createdAt: now - id * 60_000,
-  finishedAt: state === "completed" ? now - id * 30_000 : null,
+  createdAt: now - id * 3600,
+  finishedAt: state === "completed" ? now - id * 1800 : null,
   group: null,
+  queue: id === 4 ? 1 : 0,
 });
 
 /** The video and audio tracks of one media download. */

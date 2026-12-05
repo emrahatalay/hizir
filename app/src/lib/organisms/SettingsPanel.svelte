@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Button from "../atoms/Button.svelte";
   import Input from "../atoms/Input.svelte";
   import Select from "../atoms/Select.svelte";
@@ -25,17 +26,17 @@
   let limitKb = $state(
     draft.globalSpeedLimit ? String(Math.round(draft.globalSpeedLimit / 1024)) : "",
   );
-  let windowEnabled = $state(draft.queueWindow !== null);
-  let windowStart = $state(toTime(draft.queueWindow?.startMinute ?? 0));
-  let windowStop = $state(toTime(draft.queueWindow?.stopMinute ?? 7 * 60));
-
-  function toTime(minutes: number): string {
-    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-  }
-
-  function toMinutes(time: string): number {
-    const [hours, minutes] = time.split(":").map(Number);
-    return (hours || 0) * 60 + (minutes || 0);
+  /** Queues, categories and shutdown are edited elsewhere: take the saved value at save time. */
+  function withOthers(next: Settings): Settings {
+    const saved = settings.value ?? initial;
+    return {
+      ...next,
+      maxConcurrent: saved.maxConcurrent,
+      queueWindow: saved.queueWindow,
+      queues: saved.queues,
+      categories: saved.categories,
+      shutdownWhenDone: saved.shutdownWhenDone,
+    };
   }
 
   function collect(): Settings {
@@ -46,9 +47,6 @@
       connections:
         mode === "adaptive" ? { mode: "adaptive" } : { mode: "fixed", count: fixedCount },
       globalSpeedLimit: Number.isFinite(limit) && limit > 0 ? limit * 1024 : null,
-      queueWindow: windowEnabled
-        ? { startMinute: toMinutes(windowStart), stopMinute: toMinutes(windowStop) }
-        : null,
       proxy: draft.proxy?.trim() || null,
     };
   }
@@ -57,7 +55,7 @@
     const next = collect();
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      await settings.save(next);
+      await settings.save(untrack(() => withOthers(next)));
       saved = true;
       setTimeout(() => (saved = false), 1500);
     }, 400);
@@ -108,9 +106,6 @@
       </div>
     </FormField>
     <Toggle bind:checked={draft.categorize} label={t("settings.categorize")} />
-    <FormField label={t("settings.maxConcurrent")}>
-      <Input type="number" min="1" max="32" bind:value={draft.maxConcurrent} />
-    </FormField>
     <FormField label={t("settings.speedLimit")}>
       <Input type="number" min="0" bind:value={limitKb} />
     </FormField>
@@ -139,19 +134,6 @@
     <FormField label={t("settings.retries")}>
       <Input type="number" min="0" max="20" bind:value={draft.maxRetries} />
     </FormField>
-  </section>
-
-  <section>
-    <h2>{t("settings.queue")}</h2>
-    <Toggle bind:checked={windowEnabled} label={t("settings.queueWindow")} />
-    {#if windowEnabled}
-      <div class="row">
-        <Input type="time" bind:value={windowStart} />
-        <span>{t("settings.and")}</span>
-        <Input type="time" bind:value={windowStop} />
-      </div>
-    {/if}
-    <Toggle bind:checked={draft.shutdownWhenDone} label={t("settings.shutdown")} />
   </section>
 
   <section>

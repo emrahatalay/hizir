@@ -63,11 +63,12 @@ const MIGRATIONS: &[&str] = &[
     );
 ",
     "ALTER TABLE downloads ADD COLUMN download_group TEXT;",
+    "ALTER TABLE downloads ADD COLUMN queue INTEGER NOT NULL DEFAULT 0;",
 ];
 
 const RECORD_COLUMNS: &str = "id, sources, headers, directory, file_name, state, error, size, \
     accepts_ranges, etag, last_modified, downloaded, connections, speed_limit, checksum, \
-    created_at, finished_at, download_group";
+    created_at, finished_at, download_group, queue";
 
 #[derive(Debug, Clone)]
 pub struct SqliteStore {
@@ -148,7 +149,7 @@ impl StateStore for SqliteStore {
         self.call(move |connection| {
             let transaction = connection.transaction()?;
             transaction.execute(
-                &format!("INSERT INTO downloads ({RECORD_COLUMNS}) VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"),
+                &format!("INSERT INTO downloads ({RECORD_COLUMNS}) VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"),
                 RecordValues::from(&record).as_params().as_slice(),
             )?;
             let id = DownloadId(transaction.last_insert_rowid());
@@ -171,8 +172,8 @@ impl StateStore for SqliteStore {
                 "UPDATE downloads SET sources = ?1, headers = ?2, directory = ?3, file_name = ?4, \
                  state = ?5, error = ?6, size = ?7, accepts_ranges = ?8, etag = ?9, \
                  last_modified = ?10, downloaded = ?11, connections = ?12, speed_limit = ?13, \
-                 checksum = ?14, created_at = ?15, finished_at = ?16, download_group = ?17 \
-                 WHERE id = ?18",
+                 checksum = ?14, created_at = ?15, finished_at = ?16, download_group = ?17, \
+                 queue = ?18 WHERE id = ?19",
                 values.as_slice(),
             )?;
             write_segments(&transaction, record.id, &record.remaining)?;
@@ -375,7 +376,7 @@ fn read_segments(connection: &Connection, id: DownloadId) -> rusqlite::Result<Ve
         .collect()
 }
 
-/// Owned column values; `as_params` lends them as ?1..?17 in `RECORD_COLUMNS` order (no `id`).
+/// Owned column values; `as_params` lends them as ?1..?18 in `RECORD_COLUMNS` order (no `id`).
 struct RecordValues {
     sources: String,
     headers: String,
@@ -394,6 +395,7 @@ struct RecordValues {
     created_at: i64,
     finished_at: Option<i64>,
     group: Option<String>,
+    queue: u32,
 }
 
 impl From<&DownloadRecord> for RecordValues {
@@ -416,6 +418,7 @@ impl From<&DownloadRecord> for RecordValues {
             created_at: record.created_at,
             finished_at: record.finished_at,
             group: record.group.as_ref().map(json),
+            queue: record.queue,
         }
     }
 }
@@ -440,6 +443,7 @@ impl RecordValues {
             &self.created_at,
             &self.finished_at,
             &self.group,
+            &self.queue,
         ]
     }
 }
@@ -475,6 +479,7 @@ fn read_record(row: &Row<'_>) -> rusqlite::Result<DownloadRecord> {
         group: row
             .get::<_, Option<String>>(17)?
             .and_then(|text| parse(&text)),
+        queue: row.get(18)?,
     })
 }
 

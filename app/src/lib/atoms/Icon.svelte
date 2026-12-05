@@ -19,6 +19,12 @@
     check: "M5 12.5l4.5 4.5L19 7.5",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     bolt: "M13 2L4 14h7l-1 8 9-12h-7z",
+    clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+    stop: "M7 7h10v10H7z",
+    list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+    grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+    search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+    broom: "M14 4l6 6M4 20l7-7M9 11l4 4M5 15l4 4 5-5-4-4z",
   } as const;
   export type IconName = keyof typeof paths;
 </script>

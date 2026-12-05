@@ -66,7 +66,8 @@ fn has_running(inner: &Inner) -> bool {
         .any(|entry| entry.run.is_some())
 }
 
-/// Waits for a wake-up; if the queue waits for its time window, also for the window to open.
+/// Waits for a wake-up; while downloads wait for a queue's time window, also checks again
+/// every minute (windows depend on the weekday too, so the next opening is not computed).
 async fn idle(inner: &Inner) {
     let wait = {
         let state = inner.lock();
@@ -74,13 +75,13 @@ async fn idle(inner: &Inner) {
             .entries
             .values()
             .any(|entry| entry.record.state == DownloadState::Queued);
-        state
-            .settings
-            .queue_window
-            .filter(|_| has_queued)
-            .map(|window| window.minutes_until_open(inner.deps.clock.local_minute_of_day()))
-            .filter(|minutes| *minutes > 0)
-            .map(|minutes| Duration::from_secs(u64::from(minutes) * 60))
+        let scheduled = state.settings.queue_window.is_some()
+            || state
+                .settings
+                .queues
+                .iter()
+                .any(|queue| queue.window.is_some());
+        (has_queued && scheduled).then(|| Duration::from_secs(60))
     };
     match wait {
         Some(wait) => {

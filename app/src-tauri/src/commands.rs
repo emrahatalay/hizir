@@ -154,6 +154,11 @@ pub async fn remove(state: State<'_, AppState>, id: DownloadId, delete_file: boo
 }
 
 #[tauri::command]
+pub async fn set_queue(state: State<'_, AppState>, id: DownloadId, queue: u32) -> Result<()> {
+    state.engine.set_queue(id, queue).await.map_err(message)
+}
+
+#[tauri::command]
 pub async fn set_speed_limit(
     state: State<'_, AppState>,
     id: DownloadId,

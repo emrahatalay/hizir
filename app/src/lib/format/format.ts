@@ -34,3 +34,15 @@ export function progressRatio(downloaded: number, size: number | null): number {
   if (!size) return 0;
   return Math.min(1, Math.max(0, downloaded / size));
 }
+
+/** Unix seconds → short local date and time; 0 or null shows a dash. */
+export function formatDate(seconds: number | null, locale: string): string {
+  if (!seconds) return "–";
+  return new Date(seconds * 1000).toLocaleString(locale, {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}

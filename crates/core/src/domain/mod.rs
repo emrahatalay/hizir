@@ -24,6 +24,8 @@ pub use media::{
     MediaPlan, MediaQuery, MediaStream, ResolvedMedia,
 };
 pub use range::{ByteRange, UNBOUNDED};
-pub use settings::{Language, MINUTES_PER_DAY, QueueWindow, Settings, Theme};
+pub use settings::{
+    CustomCategory, EVERY_DAY, Language, MINUTES_PER_DAY, Queue, QueueWindow, Settings, Theme,
+};
 pub use source::{Header, RemoteMeta, SourceRequest, Validator};
 pub use state::{DownloadEvent, DownloadState, InvalidTransition};

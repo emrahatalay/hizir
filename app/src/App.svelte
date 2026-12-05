@@ -4,8 +4,10 @@
   import ConfirmDownload from "./lib/pages/ConfirmDownload.svelte";
   import DownloadProgress from "./lib/pages/DownloadProgress.svelte";
   import Downloads from "./lib/pages/Downloads.svelte";
+  import Scheduler from "./lib/pages/Scheduler.svelte";
   import Settings from "./lib/pages/Settings.svelte";
   import { currentRoute } from "./lib/route";
+  import { categories } from "./lib/stores/categories.svelte";
   import { downloads } from "./lib/stores/downloads.svelte";
   import { settings } from "./lib/stores/settings.svelte";
   import { ui } from "./lib/stores/ui.svelte";
@@ -15,6 +17,7 @@
 
   onMount(() => {
     void settings.load();
+    downloads.categorize = categories.of;
     // The information dialog needs no download list or live events.
     if (route.page === "confirm") return;
     const listeners = Promise.all([
@@ -32,6 +35,12 @@
   <DownloadProgress id={route.id} />
 {:else}
   <MainLayout>
-    {#if ui.page === "downloads"}<Downloads />{:else}<Settings />{/if}
+    {#if ui.page === "downloads"}
+      <Downloads />
+    {:else if ui.page === "scheduler"}
+      <Scheduler />
+    {:else}
+      <Settings />
+    {/if}
   </MainLayout>
 {/if}

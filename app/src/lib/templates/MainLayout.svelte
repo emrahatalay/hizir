@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import Icon, { type IconName } from "../atoms/Icon.svelte";
   import { t, type MessageKey } from "../i18n/index.svelte";
+  import DownloadSidebar from "../organisms/DownloadSidebar.svelte";
   import { downloads } from "../stores/downloads.svelte";
   import { ui, type Page } from "../stores/ui.svelte";
 
@@ -9,6 +10,7 @@
 
   const items: { page: Page; icon: IconName; label: MessageKey }[] = [
     { page: "downloads", icon: "download", label: "nav.downloads" },
+    { page: "scheduler", icon: "clock", label: "nav.scheduler" },
     { page: "settings", icon: "settings", label: "nav.settings" },
   ];
 </script>
@@ -28,6 +30,8 @@
         {/if}
       </button>
     {/each}
+    <hr />
+    <DownloadSidebar />
   </nav>
   <main>{@render children()}</main>
 </div>
@@ -35,16 +39,25 @@
 <style>
   .layout {
     display: grid;
-    grid-template-columns: 200px 1fr;
+    grid-template-columns: 210px 1fr;
     height: 100%;
   }
   .sidebar {
+    min-height: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 2px;
     padding: var(--space-3) var(--space-2);
     border-right: 1px solid var(--color-border);
     background: var(--color-bg);
+  }
+  hr {
+    flex: none;
+    width: 100%;
+    margin: var(--space-2) 0;
+    border: 0;
+    border-top: 1px solid var(--color-border);
   }
   .brand {
     display: flex;
@@ -65,7 +78,7 @@
     background: var(--color-accent);
     color: var(--color-on-accent);
   }
-  button {
+  nav > button {
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -79,11 +92,11 @@
     text-align: left;
     cursor: pointer;
   }
-  button:hover {
+  nav > button:hover {
     background: var(--color-surface-hover);
     color: var(--color-text);
   }
-  button.active {
+  nav > button.active {
     background: var(--color-accent-soft);
     color: var(--color-accent);
   }

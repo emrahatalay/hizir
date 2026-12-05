@@ -1,8 +1,9 @@
 // The only module that talks to Tauri. Components and stores go through here.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { readText } from "@tauri-apps/plugin-clipboard-manager";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { DownloadDetails } from "./bindings/DownloadDetails";
 import type { DownloadId } from "./bindings/DownloadId";
@@ -31,6 +32,7 @@ export const api = {
   restart: (id: DownloadId) => invoke<void>("restart", { id }),
   cancel: (id: DownloadId) => invoke<void>("cancel", { id }),
   remove: (id: DownloadId, deleteFile: boolean) => invoke<void>("remove", { id, deleteFile }),
+  setQueue: (id: DownloadId, queue: number) => invoke<void>("set_queue", { id, queue }),
   setSpeedLimit: (id: DownloadId, limit: number | null) =>
     invoke<void>("set_speed_limit", { id, limit }),
   settings: () => invoke<Settings>("get_settings"),
@@ -49,11 +51,15 @@ export const api = {
   resizeWindow: (width: number, height: number) => invoke<void>("resize_window", { width, height }),
 
   readClipboard: () => readText().catch(() => ""),
+  writeClipboard: (text: string) => writeText(text).catch(() => undefined),
   pickFolder: async (): Promise<string | null> => {
     const selected = await openDialog({ directory: true, multiple: false });
     return typeof selected === "string" ? selected : null;
   },
   openFile: (path: string) => openPath(path),
+  /** Drags finished files out of the window (to Finder, the desktop, a mail...). */
+  dragFiles: (paths: string[], icon: string) =>
+    startDrag({ item: paths, icon, mode: "copy" }).catch(() => undefined),
   revealFile: (path: string) => revealItemInDir(path),
 
   onProgress: (handler: (patches: ProgressPatch[]) => void): Promise<UnlistenFn> =>

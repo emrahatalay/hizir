@@ -18,6 +18,7 @@ const view = (id: number, state: State = "running", group: string | null = null)
   createdAt: 0,
   finishedAt: null,
   group: group === null ? null : { key: group, name: `${group}.mp4` },
+  queue: 0,
 });
 
 describe("DownloadStore", () => {
@@ -36,7 +37,7 @@ describe("DownloadStore", () => {
     const store = new DownloadStore();
     store.onLifecycle({ type: "upserted", data: view(1, "completed") });
     store.onLifecycle({ type: "upserted", data: view(2) });
-    store.filter = "finished";
+    store.section = "finished";
     expect(store.items.map((item) => item.ids)).toEqual([[1]]);
     store.onLifecycle({ type: "removed", data: 1 });
     expect(store.items).toEqual([]);
@@ -58,7 +59,7 @@ describe("DownloadStore", () => {
     expect(row.size).toBe(200);
     expect(row.downloaded).toBe(140);
     expect(row.speed).toBe(10);
-    store.filter = "finished";
+    store.section = "finished";
     expect(store.items.map((item) => item.ids)).toEqual([]);
   });
 
@@ -66,5 +67,42 @@ describe("DownloadStore", () => {
     expect(groupState(["completed", "completed"])).toBe("merging");
     expect(groupState(["completed", "paused"])).toBe("paused");
     expect(groupState(["running", "failed"])).toBe("failed");
+  });
+
+  it("sorts, searches and filters by category and queue", () => {
+    const store = new DownloadStore();
+    const named = (id: number, fileName: string, size: number, queue = 0) => ({
+      ...view(id),
+      fileName,
+      size,
+      queue,
+    });
+    store.onLifecycle({ type: "upserted", data: named(1, "b.zip", 300) });
+    store.onLifecycle({ type: "upserted", data: named(2, "a.mp4", 100, 1) });
+    store.onLifecycle({ type: "upserted", data: named(3, "c.pdf", 200) });
+    store.sortBy("name");
+    expect(store.items.map((item) => item.ids[0])).toEqual([2, 1, 3]);
+    store.sortBy("size");
+    expect(store.items.map((item) => item.ids[0])).toEqual([1, 3, 2]);
+    store.search = "PDF";
+    expect(store.items.map((item) => item.ids[0])).toEqual([3]);
+    store.search = "";
+    store.section = "category:video";
+    expect(store.items.map((item) => item.ids[0])).toEqual([2]);
+    store.section = "queue:1";
+    expect(store.items.map((item) => item.ids[0])).toEqual([2]);
+    expect(store.count("queue:0")).toBe(2);
+  });
+
+  it("selects with click, toggle and range", () => {
+    const store = new DownloadStore();
+    for (const id of [1, 2, 3, 4]) store.onLifecycle({ type: "upserted", data: view(id) });
+    store.select("3");
+    store.select("1", "range");
+    expect(store.selection).toEqual(["3", "2", "1"]);
+    store.select("4", "toggle");
+    expect(store.selection).toEqual(["3", "2", "1", "4"]);
+    store.onLifecycle({ type: "removed", data: 2 });
+    expect(store.selection).toEqual(["3", "1", "4"]);
   });
 });

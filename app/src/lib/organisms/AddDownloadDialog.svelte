@@ -1,7 +1,10 @@
 <script lang="ts">
   import Button from "../atoms/Button.svelte";
   import Input from "../atoms/Input.svelte";
+  import Select from "../atoms/Select.svelte";
   import Toggle from "../atoms/Toggle.svelte";
+  import { queueOptions } from "../stores/bulk";
+  import { settings } from "../stores/settings.svelte";
   import FormField from "../molecules/FormField.svelte";
   import UrlInput from "../molecules/UrlInput.svelte";
   import { api } from "../api/client";
@@ -15,6 +18,8 @@
   let directory = $state<string | null>(null);
   let checksum = $state("");
   let startPaused = $state(false);
+  let queue = $state("0");
+  const queues = $derived(settings.value ? queueOptions() : []);
   let submitted = $state(false);
   let error = $state("");
 
@@ -64,6 +69,7 @@
           ? { algorithm: "sha256", expected: checksum.trim().toLowerCase() }
           : undefined,
         startPaused,
+        queue: Number(queue),
       });
       close();
     } catch (failure) {
@@ -94,6 +100,11 @@
         <FormField label={t("add.checksum")}>
           <Input bind:value={checksum} spellcheck={false} />
         </FormField>
+        {#if queues.length > 1}
+          <FormField label={t("queue.label")}>
+            <Select bind:value={queue} options={queues} label={t("queue.label")} />
+          </FormField>
+        {/if}
         <Toggle bind:checked={startPaused} label={t("add.startPaused")} />
       </div>
     </details>

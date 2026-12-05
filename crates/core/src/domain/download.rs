@@ -86,6 +86,8 @@ pub struct NewDownload {
     pub checksum: Option<Checksum>,
     pub start_paused: bool,
     pub group: Option<DownloadGroup>,
+    /// 0 is the main queue.
+    pub queue: u32,
 }
 
 /// Persistent state of a download: the SQLite row and the engine's in-memory copy.
@@ -111,6 +113,7 @@ pub struct DownloadRecord {
     pub created_at: i64,
     pub finished_at: Option<i64>,
     pub group: Option<DownloadGroup>,
+    pub queue: u32,
 }
 
 impl DownloadRecord {
@@ -151,6 +154,7 @@ impl DownloadRecord {
             created_at: self.created_at,
             finished_at: self.finished_at,
             group: self.group.clone(),
+            queue: self.queue,
         }
     }
 }
@@ -175,6 +179,7 @@ pub struct DownloadView {
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub finished_at: Option<i64>,
     pub group: Option<DownloadGroup>,
+    pub queue: u32,
 }
 
 /// Periodic save: only the progress fields that change.

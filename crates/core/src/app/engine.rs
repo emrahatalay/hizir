@@ -195,10 +195,10 @@ impl Engine {
                 .or(meta.file_name)
                 .unwrap_or_else(|| file_name_from_url(&meta.effective_url)),
         );
-        let directory = new
-            .directory
-            .clone()
-            .unwrap_or_else(|| self.directory_for(&file_name));
+        let directory = new.directory.clone().unwrap_or_else(|| {
+            self.inner
+                .directory_for(&self.inner.settings(), &file_name, primary.host_str())
+        });
         Ok(DownloadPreview {
             file_name,
             size: meta.size,
@@ -280,6 +280,21 @@ impl Engine {
             self.inner.remove_file(record.target_path()).await;
         }
         self.inner.emit(&LifecycleEvent::Removed(id));
+        self.inner.schedule().await;
+        Ok(())
+    }
+
+    /// Moves a download to another queue (0 = main) and lets the queues re-decide.
+    pub async fn set_queue(&self, id: DownloadId, queue: u32) -> Result<(), EngineError> {
+        {
+            let mut state = self.inner.lock();
+            let entry = state
+                .entries
+                .get_mut(&id)
+                .ok_or(EngineError::NotFound(id))?;
+            entry.record.queue = queue;
+        }
+        self.inner.persist(id).await;
         self.inner.schedule().await;
         Ok(())
     }
@@ -397,7 +412,8 @@ impl Engine {
 
     /// The folder a file of this name goes to with the current settings (category subfolder).
     pub fn directory_for(&self, file_name: &str) -> PathBuf {
-        self.inner.directory_for(&self.inner.settings(), file_name)
+        self.inner
+            .directory_for(&self.inner.settings(), file_name, None)
     }
 
     /// Points a completed download at a different file in its folder (the combined output
@@ -479,8 +495,17 @@ impl Inner {
         settings.language.unwrap_or(self.deps.system_language)
     }
 
-    fn directory_for(&self, settings: &Settings, file_name: &str) -> PathBuf {
+    /// Custom categories first (their own folder, or a subfolder named after them), then the
+    /// built-in file type subfolders.
+    fn directory_for(&self, settings: &Settings, file_name: &str, host: Option<&str>) -> PathBuf {
         let mut directory = PathBuf::from(&settings.download_dir);
+        if let Some(category) = settings.custom_category(file_name, host) {
+            return match &category.directory {
+                Some(own) if !own.as_os_str().is_empty() => own.clone(),
+                _ if settings.categorize => directory.join(sanitize(&category.name)),
+                _ => directory,
+            };
+        }
         if settings.categorize {
             directory
                 .push(Category::from_file_name(file_name).folder_name(self.language(settings)));
@@ -504,7 +529,7 @@ impl Inner {
             let name = file_name
                 .clone()
                 .unwrap_or_else(|| file_name_from_url(primary));
-            self.directory_for(&settings, &name)
+            self.directory_for(&settings, &name, primary.host_str())
         });
         let state = if new.start_paused {
             DownloadState::Paused
@@ -530,6 +555,7 @@ impl Inner {
             created_at: self.deps.clock.unix_seconds(),
             finished_at: None,
             group: new.group,
+            queue: new.queue,
         })
     }
 
@@ -649,24 +675,24 @@ impl Inner {
             if state.shutting_down {
                 return;
             }
-            let queued: Vec<DownloadId> = state
+            let queued: Vec<(DownloadId, u32)> = state
                 .entries
                 .values()
                 .filter(|entry| entry.record.state == DownloadState::Queued && entry.run.is_none())
-                .map(|entry| entry.record.id)
+                .map(|entry| (entry.record.id, entry.record.queue))
                 .collect();
-            let running: Vec<DownloadId> = state
+            let running: Vec<(DownloadId, u32)> = state
                 .entries
                 .values()
                 .filter(|entry| entry.run.as_ref().is_some_and(|run| run.intent.is_none()))
-                .map(|entry| entry.record.id)
+                .map(|entry| (entry.record.id, entry.record.queue))
                 .collect();
-            let decision = scheduler::decide(
+            let decision = scheduler::decide_queues(
+                &scheduler::QueueSpec::all(&state.settings),
                 &queued,
                 &running,
-                usize::from(state.settings.max_concurrent),
-                state.settings.queue_window,
                 self.deps.clock.local_minute_of_day(),
+                self.deps.clock.local_weekday(),
             );
             for id in &decision.requeue {
                 if let Some(run) = state

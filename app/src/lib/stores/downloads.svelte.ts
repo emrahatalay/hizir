@@ -6,9 +6,15 @@ import type { DownloadState } from "../api/bindings/DownloadState";
 import type { DownloadView } from "../api/bindings/DownloadView";
 import type { LifecycleEvent } from "../api/bindings/LifecycleEvent";
 import type { ProgressPatch } from "../api/bindings/ProgressPatch";
+import { builtInCategory } from "../domain/categories";
 
 export type Row = DownloadView & { speed: number; eta: number; connections: number };
-export type Filter = "all" | "active" | "finished";
+/** Sidebar section: `all`, `unfinished`, `finished`, `category:<id>` or `queue:<id>`. */
+export type Section = string;
+export type SortColumn = "name" | "size" | "status" | "speed" | "eta" | "added" | "finished";
+export type Sort = { column: SortColumn; descending: boolean };
+/** Decides which category a download belongs to (built-in rules plus the user's own). */
+export type Categorizer = (fileName: string, url: string) => string;
 /** `merging`: every part of a group finished and the tracks are being combined. */
 export type RowState = DownloadState | "merging";
 /** What one line of the list shows: a download, or the parts of a group added up. */
@@ -17,6 +23,17 @@ export type DisplayRow = Omit<Row, "state"> & { state: RowState };
 export type Item = { key: string; ids: DownloadId[] };
 
 const PAGE = 100;
+const STATUS_ORDER: RowState[] = [
+  "running",
+  "merging",
+  "queued",
+  "paused",
+  "failed",
+  "cancelled",
+  "completed",
+];
+const progressRatioOf = (row: DisplayRow) =>
+  row.size ? Math.min(1, row.downloaded / row.size) : 0;
 const FINISHED: DownloadState[] = ["completed", "cancelled"];
 
 export const isFinished = (state: RowState) => state !== "merging" && FINISHED.includes(state);
@@ -62,7 +79,15 @@ export class DownloadStore {
   rows: Record<DownloadId, Row> = $state({});
   /** Newest first. */
   ids: DownloadId[] = $state([]);
-  filter: Filter = $state("all");
+  section: Section = $state("all");
+  search = $state("");
+  sort: Sort = $state({ column: "added", descending: true });
+  /** Keys of the selected list items. */
+  selection: string[] = $state([]);
+  /** Selection anchor for Shift+click. */
+  anchor: string | null = null;
+  /** Replaced by the category store at start-up (tests keep the built-in rules). */
+  categorize: Categorizer = $state((fileName: string) => builtInCategory(fileName));
   hasMoreFinished = $state(true);
   #loadingMore = false;
   // A plain buffer on purpose: nothing renders from it, so it must not be reactive.
@@ -74,7 +99,8 @@ export class DownloadStore {
 
   /** Lines of the list, newest first; parts of a group share one line. Reads only `group` and
    *  `state`, so progress patches do not rebuild it. */
-  items: Item[] = $derived.by(() => {
+  /** Every line before section, search and sort are applied. */
+  allItems: Item[] = $derived.by(() => {
     const items: Item[] = [];
     // A local lookup inside a derived computation; nothing renders from it.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -96,10 +122,118 @@ export class DownloadStore {
     }
     // Parts are listed in the order they were added (video first).
     for (const item of groups.values()) item.ids.sort((a, b) => a - b);
-    if (this.filter === "all") return items;
-    const finished = this.filter === "finished";
-    return items.filter((item) => isFinished(this.itemState(item)) === finished);
+    return items;
   });
+
+  /** Lines shown: section and search applied, then sorted. */
+  items: Item[] = $derived.by(() => {
+    const needle = this.search.trim().toLowerCase();
+    const shown = this.allItems.filter(
+      (item) => this.inSection(item, this.section) && (!needle || this.#matches(item, needle)),
+    );
+    const { column, descending } = this.sort;
+    if (column === "added" && descending) return shown;
+    // Each key is computed once per item, not per comparison.
+    const keyed = shown.map((item) => ({ item, key: this.#sortKey(item, column) }));
+    keyed.sort((a, b) => {
+      const order =
+        typeof a.key === "string" && typeof b.key === "string"
+          ? a.key.localeCompare(b.key)
+          : Number(a.key) - Number(b.key);
+      return descending ? -order : order;
+    });
+    return keyed.map((entry) => entry.item);
+  });
+
+  selectedItems: Item[] = $derived(this.items.filter((item) => this.selection.includes(item.key)));
+
+  inSection(item: Item, section: Section): boolean {
+    const state = this.itemState(item);
+    if (section === "all") return true;
+    if (section === "unfinished") return !isFinished(state);
+    if (section === "finished") return isFinished(state);
+    const [kind, id] = section.split(":");
+    if (kind === "category") {
+      return this.categorize(this.#name(item), this.rows[item.ids[0]]?.url ?? "") === id;
+    }
+    if (kind === "queue") {
+      return !isFinished(state) && (this.rows[item.ids[0]]?.queue ?? 0) === Number(id);
+    }
+    return true;
+  }
+
+  count(section: Section): number {
+    return this.allItems.filter((item) => this.inSection(item, section)).length;
+  }
+
+  /** Click selects one line; Cmd/Ctrl toggles; Shift extends from the anchor. */
+  select(key: string, mode: "only" | "toggle" | "range" = "only"): void {
+    if (mode === "toggle") {
+      this.selection = this.selection.includes(key)
+        ? this.selection.filter((other) => other !== key)
+        : [...this.selection, key];
+      this.anchor = key;
+    } else if (mode === "range" && this.anchor !== null) {
+      const keys = this.items.map((item) => item.key);
+      const [from, to] = [keys.indexOf(this.anchor), keys.indexOf(key)].sort((a, b) => a - b);
+      this.selection = from < 0 ? [key] : keys.slice(from, to + 1);
+    } else {
+      this.selection = [key];
+      this.anchor = key;
+    }
+  }
+
+  selectAll(): void {
+    this.selection = this.items.map((item) => item.key);
+  }
+
+  sortBy(column: SortColumn): void {
+    this.sort =
+      this.sort.column === column
+        ? { column, descending: !this.sort.descending }
+        : { column, descending: column !== "name" };
+  }
+
+  /** The row an item shows: the download itself or its parts added up. */
+  display(item: Item): DisplayRow | undefined {
+    const parts = item.ids.map((id) => this.rows[id]).filter(Boolean);
+    if (parts.length === 0) return undefined;
+    return parts.length === 1 && !parts[0].group ? parts[0] : aggregate(parts);
+  }
+
+  #name(item: Item): string {
+    const row = this.rows[item.ids[0]];
+    return row?.group?.name ?? row?.fileName ?? row?.url ?? "";
+  }
+
+  #matches(item: Item, needle: string): boolean {
+    const row = this.rows[item.ids[0]];
+    return (
+      this.#name(item).toLowerCase().includes(needle) ||
+      (row?.url.toLowerCase().includes(needle) ?? false)
+    );
+  }
+
+  #sortKey(item: Item, column: SortColumn): string | number {
+    const row = this.display(item);
+    if (!row) return 0;
+    switch (column) {
+      case "name":
+        return this.#name(item).toLowerCase();
+      case "size":
+        return row.size ?? -1;
+      case "status":
+        return STATUS_ORDER.indexOf(row.state) * 2 + progressRatioOf(row);
+      case "speed":
+        return row.speed;
+      case "eta":
+        return row.eta < 0 ? Number.MAX_SAFE_INTEGER : row.eta;
+      case "added":
+        return row.createdAt;
+      case "finished":
+        return row.finishedAt ?? 0;
+    }
+  }
 
   activeCount = $derived(this.ids.filter((id) => this.rows[id]?.state === "running").length);
 
@@ -175,6 +309,7 @@ export class DownloadStore {
   #remove(id: DownloadId): void {
     delete this.rows[id];
     this.ids = this.ids.filter((other) => other !== id);
+    this.selection = this.selection.filter((key) => key !== String(id));
   }
 }
 

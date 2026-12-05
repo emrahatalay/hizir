@@ -42,6 +42,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_drag::init())
         .setup(|app| {
             let state = composition::build(app.handle())?;
             ipc::serve(app.handle(), state.engine.clone(), state.media.clone());
@@ -75,6 +76,7 @@ fn main() {
             commands::close_window,
             commands::resize_window,
             commands::download_details,
+            commands::set_queue,
             commands::get_after_done,
             commands::set_after_done,
         ])

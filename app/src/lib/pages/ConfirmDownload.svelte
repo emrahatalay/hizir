@@ -1,4 +1,8 @@
 <script lang="ts">
+  import Select from "../atoms/Select.svelte";
+  import { queueOptions } from "../stores/bulk";
+  import { settings } from "../stores/settings.svelte";
+
   // IDM-style "download file info" dialog: what the server says about the file and where it
   // will be saved, editable before the download starts.
   import { onMount } from "svelte";
@@ -69,6 +73,9 @@
     },
   ]);
 
+  let queue = $state("0");
+  const queues = $derived(settings.value ? queueOptions() : []);
+
   async function chooseFolder(): Promise<void> {
     directory = (await api.pickFolder()) ?? directory;
   }
@@ -82,6 +89,7 @@
         fileName: fileName.trim() || download.fileName,
         directory: directory || download.directory,
         startPaused: paused,
+        queue: Number(queue),
       });
     } catch (failure) {
       error = String(failure);
@@ -101,6 +109,11 @@
       <Button icon="folder" label={t("add.choose")} onclick={chooseFolder} />
     </div>
   </FormField>
+  {#if queues.length > 1}
+    <FormField label={t("queue.label")}>
+      <Select bind:value={queue} options={queues} label={t("queue.label")} />
+    </FormField>
+  {/if}
   {#if error}<p class="error">{error}</p>{/if}
 
   {#snippet footer()}

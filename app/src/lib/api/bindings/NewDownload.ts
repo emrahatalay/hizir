@@ -15,4 +15,8 @@ sources: string[],
 /**
  * When empty, the configured download folder (and category subfolder) is used.
  */
-directory?: string, fileName?: string, headers: Array<Header>, connections?: Connections, speedLimit?: number, checksum?: Checksum, startPaused: boolean, group?: DownloadGroup, };
+directory?: string, fileName?: string, headers: Array<Header>, connections?: Connections, speedLimit?: number, checksum?: Checksum, startPaused: boolean, group?: DownloadGroup, 
+/**
+ * 0 is the main queue.
+ */
+queue: number, };

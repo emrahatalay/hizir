@@ -15,11 +15,12 @@
       {
         "label": "main",
         "title": "Hızır",
-        "width": 980,
-        "height": 640,
+        "width": 1140,
+        "height": 680,
         "minWidth": 720,
         "minHeight": 420,
-        "create": false
+        "create": false,
+        "dragDropEnabled": false
       }
     ],
     "security": {
