@@ -31,6 +31,8 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Tarayıcı köprüsü: native host + 127.0.0.1 TCP + `ipc.json` token (0600) | Platformdan bağımsız, eklenti dışı süreçler ve DNS rebinding istek ekleyemez. |
 | Native host lib + bin, protokol orada | Masaüstü uygulaması aynı tipleri kullanır, ayrı protokol crate'i gerekmez. |
 | Eklenti kimliği manifestteki `key` ile sabit (`njkdkdnhfapbopeapdcakklgdbpcdnfn`) | Host manifestinin `allowed_origins` listesi önceden yazılabilir. Mağaza kimlikleri `install.rs`'e eklenmeli. |
+| Tek eklenti iki tarayıcı ailesi için: `background` hem `service_worker` hem `scripts` içerir | Chrome `service_worker`'ı, Firefox/Zen `scripts`'i kullanır, diğerini yok sayar. Gecko kimliği `hizir@hizir.app`. |
+| Gecko host manifesti ayrı (`allowed_extensions`), Mozilla klasörüne yazılır | Firefox'un belgelenmiş yolu; Zen 1.25b'nin application.ini'si Vendor=Mozilla diyor, bu yüzden aynı klasörü okuması bekleniyor (gerçek Zen'de doğrulanmadı). |
 | Sidecar yalnızca `tauri.bundle.conf.json` ile | `externalBin` normal `cargo build/test`'te dosyanın varlığını şart koşar; CI'yi bozmasın. |
 | npm Tauri paketleri crate sürümüne sabit (`api ~2.12`, `plugin-dialog ~2.8`) | Tauri CLI uyumsuz minor sürümlerde derlemeyi reddeder. |
 | Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
@@ -42,6 +44,7 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 - Windows verimlilik modu, yavaş ayna eleme yok.
 - Uygulama yeniden başlayınca hash doğrulaması baştan okunur.
 - Host başı bağlantı limiti ve proxy değişikliği yeniden başlatma ister.
-- Eklenti yalnızca Chromium tabanlı tarayıcılar için; Firefox desteği yok. POST ile başlayan indirmeler uygulamada tekrarlanamaz.
+- Firefox/Zen'de eklenti şimdilik geçici yükleniyor; kalıcı kurulum için AMO imzası gerekir. POST ile başlayan indirmeler uygulamada tekrarlanamaz.
+- Eklentinin kendisi (indirme yakalama) henüz gerçek tarayıcıda otomatik test edilmedi; host ve uygulama tarafı test edildi.
 - `ipc.json` uygulama sinyalle öldürülünce kalır (zararsız: host bağlanamazsa uygulamayı yeniden başlatır).
 - macOS DMG adımı Finder otomasyon izni ister; `bun run bundle:app` yalnızca `.app` üretir.

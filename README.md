@@ -99,13 +99,26 @@ Motor, kuyruk, depolama ve arayüzde değişiklik gerekmez.
 
 ## Tarayıcı eklentisi
 
-`extension/` Chromium tabanlı tarayıcılar (Chrome, Edge, Brave, Vivaldi, Arc) için MV3 eklentisidir.
+`extension/` tek bir MV3 eklentisidir; hem Chromium tabanlı tarayıcılarda (Chrome, Edge, Brave,
+Vivaldi, Arc) hem Gecko tabanlılarda (Firefox 128+, Zen, LibreWolf…) çalışır.
 
-1. `chrome://extensions` → Geliştirici modu → **Paketlenmemiş öğe yükle** → `extension/`.
-   Manifestteki `key` sayesinde kimlik sabittir: `njkdkdnhfapbopeapdcakklgdbpcdnfn`.
-2. Uygulama, yanında `hizir-native-host` varsa (paketlenmiş sürümde vardır) her açılışta
-   kurulu tarayıcılara `app.hizir.native` host manifestini yazar. Elle: `hizir-native-host --install`,
-   kaldırmak için `--uninstall`.
+**Chromium:** `chrome://extensions` → Geliştirici modu → **Paketlenmemiş öğe yükle** → `extension/`.
+Manifestteki `key` sayesinde kimlik sabittir: `njkdkdnhfapbopeapdcakklgdbpcdnfn`.
+
+**Firefox / Zen:** `about:debugging#/runtime/this-firefox` → **Geçici Eklenti Yükle** →
+`extension/manifest.json`. Geçici eklentiler tarayıcı kapanınca kalkar. Kalıcı kurulum için eklentinin
+Mozilla tarafından imzalanması gerekir (AMO'da "unlisted" olarak, ücretsiz). Eklenti kimliği
+`hizir@hizir.app`. Firefox, MV3'te site erişimini isteğe bağlı sayar: çerezlerin uygulamaya
+aktarılması için `about:addons` → Hızır → İzinler'den "Tüm sitelerdeki verilerinize erişim"i
+açın (araç çubuğu simgesine tıklayarak yakalamayı yeniden açtığınızda da sorulur). İzin olmadan
+indirmeler yine yakalanır, yalnızca çerez gönderilmez.
+
+**Native host kaydı:** Uygulama, yanında `hizir-native-host` varsa (paketlenmiş sürümde vardır) her
+açılışta kurulu tarayıcılara `app.hizir.native` kaydını yazar. Chromium için `allowed_origins`,
+Gecko için `allowed_extensions` içeren iki ayrı manifest kullanılır. Firefox ve Zen, macOS'ta
+`~/Library/Application Support/Mozilla/NativeMessagingHosts/`, Linux'ta `~/.mozilla/native-messaging-hosts/`,
+Windows'ta `HKCU\Software\Mozilla\NativeMessagingHosts` kaydını okur. Elle: `hizir-native-host --install`,
+kaldırmak için `--uninstall`.
 
 Eklenti indirmeleri tarayıcıda iptal edip çerez, referrer ve user-agent ile birlikte uygulamaya
 gönderir. Uygulama kapalıysa native host onu arka planda (`--hidden`) başlatır. Uygulamaya

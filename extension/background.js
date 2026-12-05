@@ -1,4 +1,6 @@
-// Hızır browser bridge (Manifest V3 service worker).
+// Hızır browser bridge (Manifest V3). Runs as a service worker in Chromium browsers and as an
+// event page in Firefox-based browsers (Firefox, Zen, LibreWolf…); only `chrome.*` APIs that
+// both implement with promises are used.
 //
 // Captured downloads are cancelled in the browser and handed to the desktop app through the
 // native messaging host. If the app refuses or cannot be reached, the download is restarted in
@@ -29,14 +31,29 @@ async function flashError() {
   setTimeout(showState, 3000);
 }
 
+const ALL_HOSTS = { origins: ["<all_urls>"] };
+
+/** Firefox treats MV3 host permissions as optional; cookies need them. */
+async function hasHostAccess() {
+  try {
+    return await chrome.permissions.contains(ALL_HOSTS);
+  } catch {
+    return false;
+  }
+}
+
 /** `Cookie` header for the URL so sign-in protected downloads keep working in the app. */
 async function cookieHeader(url) {
+  if (!(await hasHostAccess())) return undefined;
+  let cookies;
   try {
-    const cookies = await chrome.cookies.getAll({ url });
-    return cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ") || undefined;
+    cookies = await chrome.cookies.getAll({ url });
   } catch {
-    return undefined;
+    // Firefox with first-party isolation requires `firstPartyDomain`; `null` means "any".
+    // Chromium rejects the unknown key, so it is only tried after the plain call failed.
+    cookies = await chrome.cookies.getAll({ url, firstPartyDomain: null }).catch(() => []);
   }
+  return cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ") || undefined;
 }
 
 function baseName(path) {
@@ -87,18 +104,26 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
 });
 
 chrome.action.onClicked.addListener(async () => {
-  await chrome.storage.local.set({ enabled: !(await isEnabled()) });
+  const enable = !(await isEnabled());
+  // A click is a user gesture, the only moment Firefox lets us ask for host access.
+  if (enable && !(await hasHostAccess())) {
+    await chrome.permissions.request(ALL_HOSTS).catch(() => false);
+  }
+  await chrome.storage.local.set({ enabled: enable });
   await showState();
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+async function setUp() {
+  // Menus do not survive every browser restart in Firefox event pages; recreate them.
+  await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
     id: MENU_ID,
     title: t("menuDownload"),
     contexts: ["link", "image", "video", "audio"],
     targetUrlPatterns: ["http://*/*", "https://*/*"],
   });
-  showState();
-});
+  await showState();
+}
 
-chrome.runtime.onStartup.addListener(showState);
+chrome.runtime.onInstalled.addListener(setUp);
+chrome.runtime.onStartup.addListener(setUp);
