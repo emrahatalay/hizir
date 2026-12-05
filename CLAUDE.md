@@ -41,6 +41,8 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Medya: seçim sıradan motor indirmelerine dönüşür, birleştirme sonradan (`MediaService`, `media_jobs`) | Akışlar da paralel bağlantı, duraklat/sürdür ve hız sınırından yararlanır; birleştirme yeniden başlatmaya dayanır. |
 | HLS/DASH sahte şemalarla (`hls+https`, `dash+https`) `SegmentedFetcher`'a gider | Segmentler tek sanal dosya; boyutlar paralel probe ile (16 eşzamanlı) öğrenilince Range'ler parçalara eşlenir. Boyut bilinmezse sıralı indirilir. |
 | `yt-dlp` yalnızca çözer, indirmez; `ffmpeg -c copy` birleştirir; ikisi de sistemden (`ToolFinder`) | Hızır'ın çok bağlantılı motoru kullanılır, paket küçük kalır, araçlar ayrı güncellenir. googlevideo Range'i destekliyor (206 doğrulandı). |
+| Instagram videoları sayfa adresinden (`/p/`, `/reel/`, hikâye) yt-dlp ile çözülür; ağdan görülen parçalar sunulmaz | Instagram ses ve görüntüyü ayrı, `bytestart`/`byteend` parçalarıyla oynatır; tek dosya yoktur, liste video oynadıkça büyüyordu. |
+| Tarayıcı çerezleri yt-dlp'ye geçici Netscape dosyasıyla (0600, `--cookies`) verilir | Instagram ve yaş sınırlı videolar oturum ister; komut satırındaki çerez diğer süreçlerce okunabilirdi. |
 | YouTube ses seçimi: stereo AAC/Opus, `-drc` ve 5.1/AC-3 en sona | Gerçek format listesinde "en yüksek bit hızı" 5.1 veya E-AC-3 seçiyordu. |
 | Medya parçaları `DownloadGroup` ile tek satır; birleşince grup temizlenir | Kullanıcı `.partN` dosyalarını görmez; satır toplam boyut/hız gösterir, hepsi bitince "Birleştiriliyor". Gruplama arayüzde (`items`), motor parçaları ayrı indirir. |
 | Medya parçalarının "tamamlandı" bildirimi gösterilmez (`*.partN.ext`) | Kullanıcı yalnızca birleşmiş dosya için bildirim alır; parça hatası yine bildirilir. |
@@ -73,7 +75,7 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 - Eklentinin indirme yakalaması için otomatik tarayıcı testi yok (Zen'de elle doğrulandı).
 - `ipc.json` uygulama sinyalle öldürülünce kalır (zararsız: host bağlanamazsa uygulamayı yeniden başlatır).
 - Medya: DASH'te yalnızca ilk Period okunur; çok dilli seslerde varsayılan/ilk ses seçilir; altyazı yok.
-- `yt-dlp`'ye tarayıcı çerezleri aktarılmıyor (yaş sınırlı/üyelik videoları çözülemez).
+- Instagram çözümü (sayfa adresi + çerezler → yt-dlp) yalnızca birim testleriyle doğrulandı; gerçek Instagram'da elle denenmedi.
 - Sayfa içi medya düğmesi için otomatik tarayıcı testi yok; gerçek YouTube zinciri yalnızca
   `#[ignore]` testle (`cargo test -p hizir-testkit --test media youtube -- --ignored`) doğrulandı.
 - Birleştirme başarısız olursa parçalar klasörde kalır; elle yeniden deneme düğmesi yok.
@@ -84,4 +86,4 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 - Site tarayıcı sıralı çalışır (sayfa başına 20 sn, toplam 3 dk sınır), ilerleme göstermez ve iptal edilemez; `robots.txt`'e bakmaz.
 - Virüs tarayıcı için zaman aşımı yok; sonuç yalnızca çıkış koduna göre yorumlanır.
 - macOS DMG adımı Finder otomasyon izni ister; `bun run bundle:app` yalnızca `.app` üretir.
-- Güncelleme: Linux'ta yalnızca AppImage kendini günceller (deb/rpm desteklenmez, ayarlarda bildirilir); geliştirme derlemesinde kapalı. Windows'ta tarayıcının açık tuttuğu `hizir-native-host` NSIS kurulumunu kilitleyebilir; gerçek kurulum akışı hiçbir platformda elle denenmedi. macOS'ta imzasız uygulama güncellenince sistem izinleri yeniden sorulabilir.
+- Güncelleme: Linux'ta yalnızca AppImage kendini günceller (deb/rpm desteklenmez, ayarlarda bildirilir); geliştirme derlemesinde kapalı. Windows'ta tarayıcının açık tuttuğu `hizir-native-host` NSIS kurulumunu kilitleyebilir; macOS Apple Silicon'da 0.1.2 → 0.1.3 "Kur ve yeniden başlat" ile elle doğrulandı (2026-12-05); Windows, Linux ve kendiliğinden (boşta) kurulum denenmedi. macOS'ta imzasız uygulama güncellenince sistem izinleri yeniden sorulabilir.

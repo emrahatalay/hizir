@@ -1,14 +1,19 @@
 // Hızır in-page media button.
 //
 // Shows a "Download with Hızır" button over audio/video elements. Plain files go straight to
-// the app; streams (HLS/DASH) and YouTube pages are first inspected by the app, which answers
-// with the available qualities. DRM-protected media (Encrypted Media Extensions) is skipped.
+// the app; streams (HLS/DASH) and YouTube and Instagram pages are first inspected by the app,
+// which answers with the available qualities. DRM-protected media (Encrypted Media Extensions) is skipped.
 (() => {
   if (window.__hizirMedia) return;
   window.__hizirMedia = true;
 
   const t = (key, ...substitutions) => chrome.i18n.getMessage(key, substitutions) || key;
   const YOUTUBE = /(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(location.hostname);
+  // Instagram plays separate video and audio tracks in byte-range pieces: the files it loads
+  // are never whole videos, so the post is resolved from its address instead (like YouTube).
+  const INSTAGRAM = /(^|\.)instagram\.com$/.test(location.hostname);
+  const INSTAGRAM_POST = /\/(p|reels?|tv)\/([\w-]+)/;
+  const INSTAGRAM_STORY = /^\/stories\/[^/]+\/\d+/;
   const SHOW_AFTER_PLAY_MS = 4000;
   const HIDE_DELAY_MS = 1500;
 
@@ -90,8 +95,36 @@
     return raw.trim() || location.hostname;
   }
 
+  /** `https://www.instagram.com/reel/CODE/` for a post link or path, else `null`. */
+  function instagramPost(path) {
+    const match = INSTAGRAM_POST.exec(path ?? "");
+    if (!match) return null;
+    const type = match[1] === "reels" ? "reel" : match[1];
+    return `https://www.instagram.com/${type}/${match[2]}/`;
+  }
+
+  /** The post a video belongs to: the open post or reel, else the nearest post link around it. */
+  function instagramPage(element) {
+    if (INSTAGRAM_STORY.test(location.pathname)) return location.origin + location.pathname;
+    const open = instagramPost(location.pathname);
+    if (open) return open;
+    let node = element.parentElement;
+    for (let depth = 0; node && depth < 20; depth += 1, node = node.parentElement) {
+      for (const link of node.querySelectorAll("a[href]")) {
+        const post = instagramPost(new URL(link.href, location.href).pathname);
+        if (post) return post;
+      }
+      if (node.tagName === "ARTICLE") break;
+    }
+    return null;
+  }
+
   /** What can be downloaded for this element: plain files and things to inspect. */
   function candidates(element) {
+    if (INSTAGRAM) {
+      const page = instagramPage(element);
+      return page ? [{ kind: "page", url: page }] : [];
+    }
     if (YOUTUBE) {
       return /^\/(watch|shorts\/|embed\/|live\/)/.test(location.pathname)
         ? [{ kind: "page", url: location.href }]
