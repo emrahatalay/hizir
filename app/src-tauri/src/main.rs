@@ -13,6 +13,7 @@ mod power;
 mod sink;
 mod system;
 mod tray;
+mod update;
 mod window;
 
 use std::sync::Arc;
@@ -30,6 +31,7 @@ pub struct AppState {
     pub link_offers: std::sync::Arc<flow::LinkOffers>,
     /// Reads pages for the site grabber (same HTTP client as downloads).
     pub pages: std::sync::Arc<hizir_infra::HttpFetcher>,
+    pub updates: std::sync::Arc<update::Updates>,
 }
 
 fn main() {
@@ -46,6 +48,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_drag::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Login item: starts in the tray only, like a manual `--hidden` start.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -56,6 +59,7 @@ fn main() {
             ipc::serve(app.handle(), state.engine.clone(), state.media.clone());
             tray::create(app.handle(), &state)?;
             app.manage(state);
+            update::start(app.handle());
             // `--hidden` starts in the tray only (login items, background measurements).
             if std::env::args().any(|arg| arg == "--hidden") {
                 window::on_destroyed(app.handle());
@@ -93,6 +97,9 @@ fn main() {
             commands::accept_links,
             commands::get_after_done,
             commands::set_after_done,
+            commands::update_status,
+            commands::check_update,
+            commands::install_update,
         ])
         .build(tauri::generate_context!());
 

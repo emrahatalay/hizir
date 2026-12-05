@@ -79,5 +79,6 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
         offers: Arc::default(),
         link_offers: Arc::default(),
         pages: Arc::new(fetcher),
+        updates: Arc::default(),
     })
 }

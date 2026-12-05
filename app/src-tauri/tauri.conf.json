@@ -40,5 +40,17 @@
       "icons/icon.ico"
     ],
     "externalBin": []
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5RkVGNEJGNUNCOTUwNUYKUldSZlVMbGN2L1QrbVRTNk9WcmQzNFo3KzgvbmJBMUVYOFJNdnlUaDdSc0dXaVhMblNWa0o5Z3IK",
+      "endpoints": [
+        "https://github.com/emrahatalay/hizir/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

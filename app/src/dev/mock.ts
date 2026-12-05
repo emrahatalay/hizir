@@ -23,6 +23,7 @@ let settings: Settings = {
     program: "/opt/homebrew/bin/clamscan",
     arguments: "--no-summary {file}",
   },
+  autoUpdate: true,
   siteLogins: [{ host: "files.example.com", username: "emre", password: "secret" }],
   categorize: true,
   queueWindow: null,
@@ -92,6 +93,7 @@ const finished = [
 ];
 
 let autostart = false;
+let update: Record<string, unknown> = { current: "0.1.2", supported: true, phase: "idle" };
 
 mockIPC(
   (cmd, args) => {
@@ -112,6 +114,18 @@ mockIPC(
       case "set_autostart":
         autostart = (args as { enabled: boolean }).enabled;
         return autostart;
+      case "update_status":
+        return update;
+      case "check_update":
+        return new Promise((resolve) =>
+          setTimeout(() => {
+            update = { ...update, phase: "available", version: "0.2.0" };
+            resolve(update);
+          }, 800),
+        );
+      case "install_update":
+        update = { ...update, phase: "installing", version: "0.2.0", received: 0, total: null };
+        return null;
       case "grab_site":
         return new Promise((resolve) => setTimeout(() => resolve(7), 1200));
       case "download_quota":

@@ -27,6 +27,14 @@ export type AfterDone = {
   powerOff: boolean;
 };
 
+/** Self-update state (see `update.rs`). */
+export type UpdateStatus = { current: string; supported: boolean } & (
+  | { phase: "idle" | "checking" | "upToDate" }
+  | { phase: "available"; version: string }
+  | { phase: "installing"; version: string; received: number; total: number | null }
+  | { phase: "failed"; message: string }
+);
+
 export const api = {
   snapshot: () => invoke<DownloadView[]>("snapshot"),
   finished: (before: DownloadId | null, limit: number) =>
@@ -65,6 +73,9 @@ export const api = {
   getAfterDone: (id: DownloadId) => invoke<AfterDone>("get_after_done", { id }),
   setAfterDone: (ids: DownloadId[], actions: AfterDone) =>
     invoke<void>("set_after_done", { ids, actions }),
+  updateStatus: () => invoke<UpdateStatus>("update_status"),
+  checkUpdate: () => invoke<UpdateStatus>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
   resizeWindow: (width: number, height: number) => invoke<void>("resize_window", { width, height }),
 
   readClipboard: () => readText().catch(() => ""),
@@ -85,6 +96,8 @@ export const api = {
 
   onProgress: (handler: (patches: ProgressPatch[]) => void): Promise<UnlistenFn> =>
     listen<ProgressPatch[]>("progress", (event) => handler(event.payload)),
+  onUpdate: (handler: (status: UpdateStatus) => void): Promise<UnlistenFn> =>
+    listen<UpdateStatus>("update", (event) => handler(event.payload)),
   onLifecycle: (handler: (event: LifecycleEvent) => void): Promise<UnlistenFn> =>
     listen<LifecycleEvent>("lifecycle", (event) => handler(event.payload)),
 };

@@ -7,6 +7,7 @@
   import FormField from "../molecules/FormField.svelte";
   import SegmentedControl from "../molecules/SegmentedControl.svelte";
   import SiteLoginList from "./SiteLoginList.svelte";
+  import UpdateSection from "./UpdateSection.svelte";
   import { api } from "../api/client";
   import type { Settings } from "../api/bindings/Settings";
   import type { Theme } from "../api/bindings/Theme";
@@ -189,6 +190,8 @@
     <p class="note">{t("settings.logins.note")}</p>
     <SiteLoginList bind:logins={draft.siteLogins} />
   </section>
+
+  <UpdateSection bind:autoUpdate={draft.autoUpdate} />
 
   <section>
     <h2>{t("settings.virusScan")}</h2>

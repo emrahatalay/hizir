@@ -14,7 +14,7 @@ use hizir_core::{
 };
 use tauri::{AppHandle, State, WebviewWindow};
 
-use crate::{AppState, after::AfterDone, flow, window};
+use crate::{AppState, after::AfterDone, flow, update, window};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -219,6 +219,23 @@ pub fn download_quota(state: State<'_, AppState>) -> QuotaStatus {
 #[tauri::command]
 pub fn download_details(state: State<'_, AppState>, id: DownloadId) -> Option<DownloadDetails> {
     state.engine.details(id)
+}
+
+#[tauri::command]
+pub fn update_status(app: AppHandle, state: State<'_, AppState>) -> update::UpdateStatus {
+    state.updates.status(&app)
+}
+
+/// "Check now" in the settings.
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Result<update::UpdateStatus> {
+    update::check(&app, false).await
+}
+
+/// Installs the waiting update and restarts the app.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<()> {
+    update::install(&app).await
 }
 
 #[tauri::command]

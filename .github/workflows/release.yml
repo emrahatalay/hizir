@@ -68,8 +68,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
         working-directory: app
+      # Signs the updater packages (`.sig` next to each); the public key is in tauri.conf.json.
       - name: Build installers
         working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: bun run tauri build --config src-tauri/tauri.bundle.conf.json --target ${{ matrix.target }}
       # Asset names in ASCII: GitHub would mangle "Hızır" in file names.
       - name: Upload to the release
@@ -87,12 +91,19 @@ jobs:
           esac
           mkdir -p out
           shopt -s nullglob
-          for file in "$bundle"/dmg/*.dmg "$bundle"/nsis/*.exe "$bundle"/msi/*.msi \
-                      "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm "$bundle"/appimage/*.AppImage; do
-            ext="${file##*.}"
+          # Updater packages: the macOS .app archive, the NSIS installer, the AppImage, each with
+          # its signature. `publish` lists them in latest.json.
+          for file in "$bundle"/dmg/*.dmg "$bundle"/nsis/*.exe "$bundle"/nsis/*.exe.sig \
+                      "$bundle"/msi/*.msi "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm \
+                      "$bundle"/appimage/*.AppImage "$bundle"/appimage/*.AppImage.sig \
+                      "$bundle"/macos/*.app.tar.gz "$bundle"/macos/*.app.tar.gz.sig; do
             case "$file" in
-              */nsis/*) name="hizir-$version-$arch-setup.exe" ;;
-              *) name="hizir-$version-$arch.$ext" ;;
+              */nsis/*.exe) name="hizir-$version-$arch-setup.exe" ;;
+              */nsis/*.exe.sig) name="hizir-$version-$arch-setup.exe.sig" ;;
+              *.AppImage.sig) name="hizir-$version-$arch.AppImage.sig" ;;
+              *.app.tar.gz) name="hizir-$version-$arch.app.tar.gz" ;;
+              *.app.tar.gz.sig) name="hizir-$version-$arch.app.tar.gz.sig" ;;
+              *) name="hizir-$version-$arch.${file##*.}" ;;
             esac
             cp "$file" "out/$name"
           done
@@ -118,6 +129,32 @@ jobs:
     needs: [build, extension]
     runs-on: ubuntu-latest
     steps:
+      # The app reads releases/latest/download/latest.json to find updates.
+      - name: Updater manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          mkdir sigs
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir sigs
+          platforms='{}'
+          for entry in \
+            "darwin-aarch64 hizir-$version-macos-arm64.app.tar.gz" \
+            "darwin-x86_64 hizir-$version-macos-x64.app.tar.gz" \
+            "windows-x86_64 hizir-$version-windows-x64-setup.exe" \
+            "linux-x86_64 hizir-$version-linux-x64.AppImage"; do
+            set -- $entry
+            sig="sigs/$2.sig"
+            test -s "$sig" || { echo "missing signature: $2"; exit 1; }
+            platforms=$(jq --arg key "$1" --arg url "$base/$2" --rawfile sig "$sig" \
+              '. + {($key): {url: $url, signature: ($sig | sub("\\s+$"; ""))}}' <<< "$platforms")
+          done
+          jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson platforms "$platforms" \
+            '{version: $version, notes: "", pub_date: $date, platforms: $platforms}' > latest.json
+          cat latest.json
+          gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
