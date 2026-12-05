@@ -1,8 +1,8 @@
-//! Video pages (`YouTube`) through `yt-dlp`: it only lists the formats and their direct URLs;
-//! Hızır's own engine downloads them over parallel connections and `ffmpeg` combines the
-//! video and audio tracks.
+//! Video pages (`YouTube`, Instagram, ...) through `yt-dlp`: it only lists the formats and their
+//! direct URLs; Hızır's own engine downloads them over parallel connections and `ffmpeg`
+//! combines the video and audio tracks.
 
-use std::{collections::HashMap, process::Stdio, time::Duration};
+use std::{collections::HashMap, io::Write, process::Stdio, time::Duration};
 
 use async_trait::async_trait;
 use hizir_core::{
@@ -45,6 +45,15 @@ impl MediaResolver for YtDlpResolver {
         if let Some(agent) = header(&query.headers, "user-agent") {
             command.arg("--user-agent").arg(agent);
         }
+        // The browser's sign-in (Instagram, age-restricted videos) goes in a private temporary
+        // file, never on the command line where other processes could read it. Removed on drop.
+        let jar = header(&query.headers, "cookie")
+            .and_then(|cookies| cookie_jar(&query.url, cookies))
+            .map(|text| write_jar(&text))
+            .transpose()?;
+        if let Some(jar) = &jar {
+            command.arg("--cookies").arg(jar.path());
+        }
         command
             .arg("--")
             .arg(query.url.as_str())
@@ -79,6 +88,45 @@ fn tool_error(message: &str) -> MediaError {
         tool: TOOL,
         message: message.chars().take(500).collect(),
     }
+}
+
+/// The browser's `Cookie` header as a Netscape cookie file for the page's site.
+fn cookie_jar(url: &Url, cookies: &str) -> Option<String> {
+    let host = url.host_str()?;
+    let domain = format!(".{}", host.strip_prefix("www.").unwrap_or(host));
+    let secure = if url.scheme() == "https" {
+        "TRUE"
+    } else {
+        "FALSE"
+    };
+    let lines: Vec<String> = cookies
+        .split(';')
+        .filter_map(|pair| pair.trim().split_once('='))
+        .filter(|(name, value)| {
+            !name.is_empty() && !name.contains(char::is_whitespace) && !value.contains('\t')
+        })
+        .map(|(name, value)| format!("{domain}\tTRUE\t/\t{secure}\t2147483647\t{name}\t{value}"))
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "# Netscape HTTP Cookie File\n{}\n",
+        lines.join("\n")
+    ))
+}
+
+/// Created readable by the user only.
+fn write_jar(text: &str) -> Result<tempfile::NamedTempFile, MediaError> {
+    let mut file = tempfile::Builder::new()
+        .prefix("hizir-cookies-")
+        .suffix(".txt")
+        .tempfile()
+        .map_err(|error| tool_error(&error.to_string()))?;
+    file.write_all(text.as_bytes())
+        .and_then(|()| file.flush())
+        .map_err(|error| tool_error(&error.to_string()))?;
+    Ok(file)
 }
 
 fn header<'a>(headers: &'a [Header], name: &str) -> Option<&'a str> {
@@ -468,6 +516,33 @@ mod tests {
                 value: "UA".into()
             }]
         );
+    }
+
+    #[test]
+    fn browser_cookies_become_a_cookie_file() {
+        let url = Url::parse("https://www.instagram.com/reel/abc/").unwrap();
+        let jar = cookie_jar(&url, "sessionid=s%3A1; csrftoken=x=y; broken; =v").unwrap();
+        assert_eq!(
+            jar,
+            "# Netscape HTTP Cookie File\n\
+             .instagram.com\tTRUE\t/\tTRUE\t2147483647\tsessionid\ts%3A1\n\
+             .instagram.com\tTRUE\t/\tTRUE\t2147483647\tcsrftoken\tx=y\n"
+        );
+        assert_eq!(cookie_jar(&url, "  ;  "), None);
+    }
+
+    #[test]
+    fn cookie_file_is_private() {
+        let file = write_jar("# Netscape HTTP Cookie File\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(file.path()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0);
+        }
+        let path = file.path().to_path_buf();
+        drop(file);
+        assert!(!path.exists());
     }
 
     /// `HIZIR_YTDLP_JSON=dump.json cargo test -p hizir-infra real_dump -- --ignored --nocapture`

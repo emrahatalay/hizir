@@ -356,10 +356,13 @@ function classify(url, contentType) {
   return null;
 }
 
-/** Range players request the same file many times; strip range-like query parameters. */
+/** Range players request the same file many times; strip range-like query parameters
+ * (`bytestart`/`byteend`: Facebook and Instagram CDNs). */
 function mediaKey(url) {
   const copy = new URL(url);
-  for (const name of ["range", "bytes", "start", "end"]) copy.searchParams.delete(name);
+  for (const name of ["range", "bytes", "start", "end", "bytestart", "byteend"]) {
+    copy.searchParams.delete(name);
+  }
   copy.hash = "";
   return copy.href;
 }
