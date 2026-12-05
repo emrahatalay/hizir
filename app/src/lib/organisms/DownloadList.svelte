@@ -57,8 +57,9 @@
   }
   .window {
     position: absolute;
+    /* Not promoted to its own layer: a full-width retina layer of the visible rows costs tens
+       of MB of GPU memory, and scrolling is already composited by the viewport. */
     inset: 0 0 auto 0;
-    will-change: transform;
   }
   .empty {
     height: 100%;

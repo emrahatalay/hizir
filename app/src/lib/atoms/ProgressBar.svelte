@@ -1,5 +1,7 @@
 <script lang="ts">
-  // Animated with `transform: scaleX`, never `width`, so updates stay on the compositor.
+  // Drawn with `transform: scaleX`, never `width`, so an update repaints only the 4px bar.
+  // No transition and no `will-change`: values arrive every 250 ms, and animating between
+  // them kept the GPU compositing almost continuously, with one extra layer per row.
   type Tone = "accent" | "success" | "warning" | "danger" | "muted";
   let { value, tone = "accent", label }: { value: number; tone?: Tone; label?: string } = $props();
 </script>
@@ -26,8 +28,6 @@
     height: 100%;
     transform-origin: left center;
     border-radius: inherit;
-    transition: transform var(--duration-medium) linear;
-    will-change: transform;
   }
   .accent {
     background: var(--color-accent);
