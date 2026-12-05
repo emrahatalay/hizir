@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "hizir-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hizir-core",
  "hizir-infra",
@@ -1933,7 +1933,7 @@ dependencies = [
 
 [[package]]
 name = "hizir-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "hizir-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.4.3",
  "hizir-core",
@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "hizir-infra"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "hizir-native-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "serde",
@@ -2012,7 +2012,7 @@ dependencies = [
 
 [[package]]
 name = "hizir-testkit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "axum",
