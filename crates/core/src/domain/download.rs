@@ -49,12 +49,12 @@ pub struct NewDownload {
     #[cfg_attr(feature = "ts", ts(type = "string[]"))]
     pub sources: Vec<Url>,
     /// When empty, the configured download folder (and category subfolder) is used.
-    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
     pub directory: Option<PathBuf>,
     pub file_name: Option<String>,
     pub headers: Vec<Header>,
     pub connections: Option<Connections>,
-    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>"))]
     pub speed_limit: Option<u64>,
     pub checksum: Option<Checksum>,
     pub start_paused: bool,

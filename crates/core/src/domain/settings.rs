@@ -8,6 +8,7 @@ use super::Connections;
 /// `start > stop` means the window crosses midnight (e.g. 23:00–07:00).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
 pub struct QueueWindow {
     pub start_minute: u16,
     pub stop_minute: u16,

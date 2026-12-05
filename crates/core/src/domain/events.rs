@@ -9,15 +9,15 @@ use super::{DownloadId, DownloadView};
 pub struct ProgressPatch {
     pub id: DownloadId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>"))]
     pub downloaded: Option<u64>,
     /// Bytes per second.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>"))]
     pub speed: Option<u64>,
     /// Seconds; `-1` means unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<f64>"))]
     pub eta: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connections: Option<u16>,

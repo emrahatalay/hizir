@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tests"]
+members = ["crates/*", "tests", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,7 +10,8 @@ license = "MIT"
 publish = false
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `deny` rather than `forbid`: the one justified exception (macOS App Nap) opts out locally.
+unsafe_code = "deny"
 missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]

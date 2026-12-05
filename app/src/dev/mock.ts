@@ -1,0 +1,92 @@
+// Browser-only development mock: lets the UI run in a plain browser (vite dev) without the
+// Rust backend. Loaded from main.ts only in dev builds and only outside Tauri.
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type { DownloadView } from "../lib/api/bindings/DownloadView";
+import type { Settings } from "../lib/api/bindings/Settings";
+
+const MIB = 1024 * 1024;
+const now = Date.now();
+
+let settings: Settings = {
+  theme: "system",
+  language: null,
+  downloadDir: "/Users/demo/Downloads",
+  connections: { mode: "adaptive" },
+  maxConnections: 16,
+  maxPerHost: 16,
+  maxConcurrent: 3,
+  globalSpeedLimit: null,
+  categorize: true,
+  queueWindow: null,
+  shutdownWhenDone: false,
+  maxRetries: 6,
+  captureBrowser: true,
+  proxy: null,
+};
+
+const view = (
+  id: number,
+  name: string,
+  state: DownloadView["state"],
+  size: number,
+  done: number,
+): DownloadView => ({
+  id,
+  url: `https://example.com/${name}`,
+  fileName: name,
+  directory: settings.downloadDir,
+  state,
+  error: state === "failed" ? { kind: "http", detail: 404 } : null,
+  size,
+  downloaded: done,
+  createdAt: now - id * 60_000,
+  finishedAt: state === "completed" ? now - id * 30_000 : null,
+});
+
+const active = [
+  view(6, "ubuntu-26.04-desktop-amd64.iso", "running", 6200 * MIB, 2100 * MIB),
+  view(5, "big-dataset.tar.zst", "running", 1800 * MIB, 1500 * MIB),
+  view(4, "movie-trailer-4k.mp4", "paused", 900 * MIB, 120 * MIB),
+  view(3, "missing-file.zip", "failed", 0, 0),
+];
+const finished = [
+  view(2, "report.pdf", "completed", 3 * MIB, 3 * MIB),
+  view(1, "song.flac", "completed", 42 * MIB, 42 * MIB),
+];
+
+mockIPC(
+  (cmd, args) => {
+    switch (cmd) {
+      case "snapshot":
+        return active;
+      case "finished":
+        return (args as { before: number | null }).before === null ? finished : [];
+      case "get_settings":
+        return settings;
+      case "save_settings":
+        settings = (args as { settings: Settings }).settings;
+        return settings;
+      case "add_download":
+        return 7;
+      default:
+        return null;
+    }
+  },
+  { shouldMockEvents: true },
+);
+
+// Fake live progress for the running rows.
+const progress = new Map([
+  [6, 2100 * MIB],
+  [5, 1500 * MIB],
+]);
+setInterval(() => {
+  const patches = [...progress].map(([id, done]) => {
+    const speed = (id === 6 ? 38 : 12) * MIB;
+    const next = done + speed / 4;
+    progress.set(id, next);
+    return { id, downloaded: next, speed, eta: 120, connections: id === 6 ? 12 : 6 };
+  });
+  void emit("progress", patches);
+}, 250);

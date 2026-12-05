@@ -1,0 +1,92 @@
+//! Hızır desktop app: the composition root. Concrete adapters are wired here and nowhere else.
+
+// Release builds on Windows must not open a console window next to the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod composition;
+mod i18n;
+mod ipc;
+mod power;
+mod sink;
+mod system;
+mod tray;
+mod window;
+
+use std::sync::Arc;
+
+use hizir_core::app::Engine;
+use tauri::{Manager, RunEvent};
+
+/// Shared with every command.
+#[derive(Debug)]
+pub struct AppState {
+    pub engine: Engine,
+    pub sink: Arc<sink::TauriSink>,
+}
+
+fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "hizir=info,warn".into()),
+        )
+        .init();
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let state = composition::build(app.handle())?;
+            ipc::serve(app.handle().clone(), state.engine.clone());
+            tray::create(app.handle(), &state)?;
+            app.manage(state);
+            // `--hidden` starts in the tray only (login items, background measurements).
+            if std::env::args().any(|arg| arg == "--hidden") {
+                window::on_destroyed(app.handle());
+            } else {
+                window::show_main(app.handle());
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::snapshot,
+            commands::finished,
+            commands::add_download,
+            commands::pause,
+            commands::resume,
+            commands::restart,
+            commands::cancel,
+            commands::remove,
+            commands::set_speed_limit,
+            commands::get_settings,
+            commands::save_settings,
+        ])
+        .build(tauri::generate_context!());
+
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => {
+            tracing::error!(%error, "failed to start");
+            std::process::exit(1);
+        }
+    };
+    app.run(|handle, event| match event {
+        // Closing the last window keeps the engine and tray alive; only "Quit" exits.
+        RunEvent::ExitRequested {
+            code: None, api, ..
+        } => api.prevent_exit(),
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == window::MAIN => {
+            window::on_destroyed(handle);
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => window::show_main(handle),
+        _ => {}
+    });
+}
