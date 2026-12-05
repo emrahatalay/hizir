@@ -45,7 +45,7 @@ so it was not kept.
 
 ## Desktop app memory
 
-macOS, Apple Silicon, release build, `phys_footprint` (see README for the method).
+macOS, Apple Silicon, release build, `phys_footprint` (method: [README](../README.md#memory-measurement)).
 
 | State | App process | WebKit helper processes |
 |---|---|---|
