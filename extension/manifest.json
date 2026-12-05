@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "description": "__MSG_extDescription__",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "homepage_url": "https://github.com/emrahatalay/hizir",
   "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw2zFFq2uznHgtMHRAyBlD3tu+41LAYDbUx9kTo4ieu7AzNlgLvqrs/EksX94LuIRweAJHEzDPkzjQ33Cink+QlKeNNaezI+oX0t/h9+psKw91ewFL5FK1MLZVR7xUK1njfBskd+cj1Zl3p6jJKBphzVxjOKu5cesugYqPcsi64OoW464JAfiVexEWO65DVTif1nRSgU4rJUN+Y8vX1NMZ7dNSRwPfufSq8GKF4Zs1zHnnrd37d90+X/CEYAsdYGCB0OdiZWXUl6ROFnNUCSf+XM0juR5VBcFPmbctejs7W9IfZLK/7GBtIRMIYL2vPQ++Ru1tUOK3sexm4FH7OBwdQIDAQAB",
