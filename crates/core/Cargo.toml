@@ -11,8 +11,19 @@ publish.workspace = true
 async-trait = "0.1.92"
 bytes = "1.12.2"
 futures-core = "0.3.34"
+percent-encoding = "2.3.2"
+serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
-url = "2.5.9"
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "time", "rt", "macros"] }
+tokio-util = { version = "0.7.20", default-features = false }
+ts-rs = { version = "12.0.1", features = ["url-impl", "serde-compat"], optional = true }
+url = { version = "2.5.9", features = ["serde"] }
 
 [lints]
 workspace = true
+
+[features]
+ts = ["dep:ts-rs"]
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["full", "test-util"] }

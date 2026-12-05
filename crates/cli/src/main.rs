@@ -1,3 +1,3 @@
-//! Motoru arayüzsüz çalıştırmak için ince istemci (kilometre taşı 3'te doldurulacak).
+//! Thin headless client for running the engine without the UI.
 
 fn main() {}

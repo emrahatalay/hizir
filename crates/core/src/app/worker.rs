@@ -1,0 +1,234 @@
+//! One connection: claim a part, read the stream, buffer it, hand it to the writer, repeat.
+
+use std::{
+    future::poll_fn,
+    sync::{
+        Arc,
+        atomic::{AtomicU16, Ordering},
+    },
+};
+
+use bytes::BytesMut;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    backoff::{backoff_delay, random_unit},
+    hosts::HostLimiter,
+    table::{SegmentTable, Slot},
+    writer::WriteCommand,
+};
+use crate::{
+    domain::{ByteRange, FetchError, SourceRequest, UNBOUNDED, Validator},
+    ports::{ByteStream, Fetcher, RateLimiter},
+};
+
+/// Size of buffers sent to the writer: fewer syscalls while keeping memory bounded.
+pub(crate) const WRITE_BUFFER: usize = 256 * 1024;
+
+/// Context shared by the workers of one download; fixed for the download's lifetime.
+pub(crate) struct WorkerContext {
+    pub fetcher: Arc<dyn Fetcher>,
+    pub sources: Vec<SourceRequest>,
+    pub validator: Option<Validator>,
+    pub ranged: bool,
+    pub table: Arc<SegmentTable>,
+    pub writer: mpsc::Sender<WriteCommand>,
+    pub limiters: Vec<Arc<dyn RateLimiter>>,
+    pub hosts: Arc<HostLimiter>,
+    pub cancel: CancellationToken,
+    pub max_retries: u8,
+    /// How many workers should retire because there are more than the target.
+    pub surplus: Arc<AtomicU16>,
+    pub active: Arc<AtomicU16>,
+}
+
+#[derive(Debug)]
+pub(crate) enum WorkerExit {
+    /// Nothing left to claim or split.
+    NoWork,
+    Retired,
+    Cancelled,
+    Throttled,
+    Failed(FetchError),
+    WriterClosed,
+}
+
+enum SlotError {
+    Cancelled,
+    WriterClosed,
+    Fetch(FetchError),
+}
+
+pub(crate) async fn run_worker(context: Arc<WorkerContext>, index: usize) -> WorkerExit {
+    let mut attempt = 0u32;
+    let mut source = index % context.sources.len().max(1);
+    loop {
+        if context.cancel.is_cancelled() {
+            return WorkerExit::Cancelled;
+        }
+        if try_retire(&context.surplus) {
+            return WorkerExit::Retired;
+        }
+        let Some(slot) = context.table.claim() else {
+            return WorkerExit::NoWork;
+        };
+        let result = fetch_slot(&context, &slot, source).await;
+        context.table.release(&slot);
+        match result {
+            Ok(()) => attempt = 0,
+            Err(SlotError::Cancelled) => return WorkerExit::Cancelled,
+            Err(SlotError::WriterClosed) => return WorkerExit::WriterClosed,
+            Err(SlotError::Fetch(FetchError::Throttled(_)))
+                if context.active.load(Ordering::Acquire) > 1 =>
+            {
+                return WorkerExit::Throttled;
+            }
+            Err(SlotError::Fetch(error)) => {
+                if !error.is_retryable() || attempt >= u32::from(context.max_retries) {
+                    return WorkerExit::Failed(error);
+                }
+                source = (source + 1) % context.sources.len().max(1);
+                let delay = backoff_delay(attempt, random_unit());
+                attempt += 1;
+                tokio::select! {
+                    () = context.cancel.cancelled() => return WorkerExit::Cancelled,
+                    () = tokio::time::sleep(delay) => {}
+                }
+            }
+        }
+    }
+}
+
+fn try_retire(surplus: &AtomicU16) -> bool {
+    let mut current = surplus.load(Ordering::Acquire);
+    while current > 0 {
+        match surplus.compare_exchange_weak(
+            current,
+            current - 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+    false
+}
+
+async fn fetch_slot(
+    context: &WorkerContext,
+    slot: &Arc<Slot>,
+    source: usize,
+) -> Result<(), SlotError> {
+    let start = slot.fetched.load(Ordering::Acquire);
+    let end = slot.end();
+    if start >= end {
+        return Ok(());
+    }
+    let request = &context.sources[source];
+    let host = request.url.host_str().unwrap_or_default().to_owned();
+    let _permit = tokio::select! {
+        () = context.cancel.cancelled() => return Err(SlotError::Cancelled),
+        permit = context.hosts.acquire(&host) => permit,
+    };
+    let range = context.ranged.then(|| ByteRange::new(start, end));
+    let stream = tokio::select! {
+        () = context.cancel.cancelled() => return Err(SlotError::Cancelled),
+        result = context.fetcher.fetch(request, range, context.validator.as_ref()) => {
+            result.map_err(SlotError::Fetch)?
+        }
+    };
+    pump(context, slot, stream, start).await
+}
+
+/// Reads the stream into buffers for the writer. Stops at the boundary if the part shrinks.
+async fn pump(
+    context: &WorkerContext,
+    slot: &Arc<Slot>,
+    mut stream: ByteStream,
+    start: u64,
+) -> Result<(), SlotError> {
+    let mut buffer = BytesMut::with_capacity(WRITE_BUFFER);
+    let mut buffer_offset = start;
+    let mut fetched = start;
+    loop {
+        let item = tokio::select! {
+            biased;
+            () = context.cancel.cancelled() => return Err(SlotError::Cancelled),
+            item = poll_fn(|cx| stream.as_mut().poll_next(cx)) => item,
+        };
+        let chunk = match item {
+            None => break,
+            Some(Ok(chunk)) => chunk,
+            Some(Err(error)) => {
+                flush(context, slot, &mut buffer, buffer_offset).await?;
+                return Err(SlotError::Fetch(error));
+            }
+        };
+        let end = slot.end();
+        let take = usize::try_from(end.saturating_sub(fetched))
+            .map_or(chunk.len(), |left| left.min(chunk.len()));
+        throttle(context, take).await?;
+        buffer.extend_from_slice(&chunk[..take]);
+        fetched += take as u64;
+        slot.fetched.store(fetched, Ordering::Release);
+        if fetched >= end {
+            return flush(context, slot, &mut buffer, buffer_offset).await;
+        }
+        if buffer.len() >= WRITE_BUFFER {
+            flush(context, slot, &mut buffer, buffer_offset).await?;
+            buffer_offset = fetched;
+        }
+    }
+    flush(context, slot, &mut buffer, buffer_offset).await?;
+    let end = slot.end();
+    if end == UNBOUNDED {
+        // A stream of unknown size ended normally: now the part's end is known.
+        slot.end.store(fetched, Ordering::Release);
+        return Ok(());
+    }
+    if fetched < end {
+        return Err(SlotError::Fetch(FetchError::ShortRead {
+            expected: end - start,
+            received: fetched - start,
+        }));
+    }
+    Ok(())
+}
+
+async fn throttle(context: &WorkerContext, bytes: usize) -> Result<(), SlotError> {
+    let bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
+    for limiter in &context.limiters {
+        // Check first, so an unlimited limiter costs no boxed future per chunk.
+        if limiter.is_limited() {
+            tokio::select! {
+                () = context.cancel.cancelled() => return Err(SlotError::Cancelled),
+                () = limiter.acquire(bytes) => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn flush(
+    context: &WorkerContext,
+    slot: &Arc<Slot>,
+    buffer: &mut BytesMut,
+    offset: u64,
+) -> Result<(), SlotError> {
+    if buffer.is_empty() {
+        return Ok(());
+    }
+    let bytes = buffer.split().freeze();
+    let command = WriteCommand::Data {
+        slot: Arc::clone(slot),
+        offset,
+        bytes,
+    };
+    context
+        .writer
+        .send(command)
+        .await
+        .map_err(|_| SlotError::WriterClosed)
+}

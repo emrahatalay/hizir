@@ -17,12 +17,14 @@ missing_debug_implementations = "warn"
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 expect_used = "warn"
-# Crate isimleri zaten modül adını taşıyor (ör. `hizir_core::ports::FetchError`);
-# tekrar uyarısı burada gürültüden ibaret.
+# Paths already carry the module name (e.g. `hizir_core::ports::FetchError`);
+# the repetition lint is just noise here.
 module_name_repetitions = "allow"
-# Her saf fonksiyona `#[must_use]` eklemek okunabilirliği düşürüyor; gerçekten
-# önemli olanlara elle eklenir.
+# Tagging every pure function with `#[must_use]` hurts readability; it is added
+# by hand where ignoring the result is a real bug.
 must_use_candidate = "allow"
+# Error types are typed enums with documented variants; repeating them per function adds noise.
+missing_errors_doc = "allow"
 
 [profile.release]
 opt-level = 3
@@ -31,6 +33,6 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Testler ve benchmark sırasında hash/IO kodu makul hızda çalışsın.
+# Keep dependencies (hashing, TLS, IO) fast in tests and local benchmarks.
 [profile.dev.package."*"]
 opt-level = 2

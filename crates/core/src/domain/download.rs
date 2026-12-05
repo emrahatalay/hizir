@@ -1,0 +1,155 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use super::{ByteRange, DownloadState, FailureReason, Header, Validator};
+
+/// Same type as the SQLite rowid; carried as `number` in the UI.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(transparent)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, type = "number"))]
+pub struct DownloadId(pub i64);
+
+/// Connection count policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", content = "count", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Connections {
+    /// Starts at 4 and grows with speed up to the configured maximum.
+    Adaptive,
+    /// Fixed, 1–32.
+    Fixed(u8),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum HashAlgorithm {
+    Sha256,
+    Md5,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Checksum {
+    pub algorithm: HashAlgorithm,
+    /// Lowercase hex.
+    pub expected: String,
+}
+
+/// A download added by the user.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, optional_fields))]
+pub struct NewDownload {
+    /// The first is the primary source, the rest are mirrors. At least one is required.
+    #[cfg_attr(feature = "ts", ts(type = "string[]"))]
+    pub sources: Vec<Url>,
+    /// When empty, the configured download folder (and category subfolder) is used.
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub directory: Option<PathBuf>,
+    pub file_name: Option<String>,
+    pub headers: Vec<Header>,
+    pub connections: Option<Connections>,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub speed_limit: Option<u64>,
+    pub checksum: Option<Checksum>,
+    pub start_paused: bool,
+}
+
+/// Persistent state of a download: the SQLite row and the engine's in-memory copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadRecord {
+    pub id: DownloadId,
+    pub sources: Vec<Url>,
+    pub headers: Vec<Header>,
+    pub directory: PathBuf,
+    /// May be unknown before `probe`.
+    pub file_name: Option<String>,
+    pub state: DownloadState,
+    pub error: Option<FailureReason>,
+    pub size: Option<u64>,
+    pub accepts_ranges: bool,
+    pub validator: Validator,
+    pub downloaded: u64,
+    /// Ranges not yet written. Empty with `downloaded == 0` means it never started.
+    pub remaining: Vec<ByteRange>,
+    pub connections: Option<Connections>,
+    pub speed_limit: Option<u64>,
+    pub checksum: Option<Checksum>,
+    pub created_at: i64,
+    pub finished_at: Option<i64>,
+}
+
+impl DownloadRecord {
+    pub fn target_path(&self) -> Option<PathBuf> {
+        self.file_name
+            .as_ref()
+            .map(|name| self.directory.join(name))
+    }
+
+    /// Has a file been created and partly downloaded already?
+    pub fn has_progress(&self) -> bool {
+        self.downloaded > 0 || !self.remaining.is_empty()
+    }
+
+    /// Resets progress so the source is downloaded from scratch.
+    pub fn reset_progress(&mut self) {
+        self.downloaded = 0;
+        self.remaining.clear();
+        self.size = None;
+        self.validator = Validator::default();
+        self.error = None;
+    }
+
+    pub fn view(&self) -> DownloadView {
+        DownloadView {
+            id: self.id,
+            url: self
+                .sources
+                .first()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            file_name: self.file_name.clone(),
+            directory: self.directory.to_string_lossy().into_owned(),
+            state: self.state,
+            error: self.error.clone(),
+            size: self.size,
+            downloaded: self.downloaded,
+            created_at: self.created_at,
+            finished_at: self.finished_at,
+        }
+    }
+}
+
+/// Summary sent to the UI (live speed/ETA arrive via [`super::ProgressPatch`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DownloadView {
+    pub id: DownloadId,
+    pub url: String,
+    pub file_name: Option<String>,
+    pub directory: String,
+    pub state: DownloadState,
+    pub error: Option<FailureReason>,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub size: Option<u64>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub downloaded: u64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub created_at: i64,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub finished_at: Option<i64>,
+}
+
+/// Periodic save: only the progress fields that change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub id: DownloadId,
+    pub downloaded: u64,
+    pub remaining: Vec<ByteRange>,
+}

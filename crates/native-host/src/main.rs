@@ -1,3 +1,3 @@
-//! Native Messaging köprüsü (Faz 2'de doldurulacak).
+//! Native Messaging bridge for the browser extension.
 
 fn main() {}

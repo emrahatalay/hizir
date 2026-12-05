@@ -1,1 +1,1 @@
-//! Range destekli yerel test sunucusu (kilometre taşı 3'te doldurulacak).
+//! Local test server with HTTP Range support and fault injection.
