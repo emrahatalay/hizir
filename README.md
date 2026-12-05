@@ -14,7 +14,7 @@ Built with Rust, Tauri 2 and Svelte 5.
 ![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?logo=rust)
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri)
 
-English · [Türkçe](README.tr.md)
+English · [Türkçe](README.tr.md) · [Project page](https://eatalay.dev/en/projects/hizir)
 
 <img src="docs/screenshots/main.png" alt="Hızır download manager main window with download list, categories, queues and hourly quota" width="860">
 
@@ -22,8 +22,8 @@ English · [Türkçe](README.tr.md)
 
 Hızır speeds up downloads by splitting each file into segments and fetching them over several
 parallel connections. It resumes broken downloads, captures downloads from your browser, grabs
-videos (HLS, DASH, YouTube through yt-dlp), and schedules queues. It is small (about 13 MB),
-uses around 16 MB of memory in the background, and never needs a merge step: every segment is
+videos (HLS, DASH, YouTube through yt-dlp), and schedules queues. The Windows and macOS installers
+are 5–8 MB, it uses around 16 MB of memory in the background, and never needs a merge step: every segment is
 written straight to its place in the file.
 
 ## Features
@@ -107,7 +107,8 @@ Video downloads use tools from your system: `brew install yt-dlp ffmpeg` (or
 - **Chromium browsers:** open `chrome://extensions`, turn on Developer mode, choose
   **Load unpacked** and select `extension/`.
 - **Firefox / Zen:** open `about:debugging#/runtime/this-firefox`, choose
-  **Load Temporary Add-on** and select `extension/manifest.json`.
+  **Load Temporary Add-on** and select `extension/manifest.json`. A temporary add-on is removed
+  when the browser closes; a permanent install needs a Mozilla-signed build, which is planned.
 
 The app registers its native messaging host for installed browsers on every start
 (`hizir-native-host --install` does it by hand).
@@ -134,7 +135,7 @@ developed in a normal browser.
 Hexagonal: `hizir-core` holds the domain, the ports (traits) and the engine, and knows no I/O.
 `hizir-infra` implements the ports: reqwest HTTP, SQLite, positional file writes, token bucket.
 The Tauri app is the composition root. The UI follows Atomic Design. Adding a protocol means
-implementing one `Fetcher` trait. Details are in [docs/PLAN.md](docs/PLAN.md) and the
+implementing one `Fetcher` trait. The original plan is in [docs/PLAN.md](docs/PLAN.md) (Turkish), more detail in the
 [Turkish README](README.tr.md#mimari); benchmarks are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ```
@@ -142,6 +143,30 @@ extension (MV3) ─ native messaging ─▶ hizir-native-host ─ 127.0.0.1 + to
                                                                               │
                                     hizir-infra (adapters) ──implements──▶ hizir-core (engine)
 ```
+
+## Memory measurement
+
+Target: at most 20 MB in the background and 80 MB with the window open (app process). On macOS,
+RSS also counts shared framework pages, so `phys_footprint` is used; it matches the "Memory"
+column in Activity Monitor:
+
+```bash
+cd app && bun tauri build --no-bundle && cd ..
+```
+
+```bash
+./target/release/hizir-desktop --hidden &
+```
+
+```bash
+sleep 8 && footprint -p $(pgrep -x hizir-desktop) | grep Footprint
+```
+
+Start it without `--hidden` to measure with the window open. WebKit's separate processes
+(`com.apple.WebKit.WebContent`, `.GPU`, `.Networking`) are listed separately; closing the window
+destroys the WebView instead of hiding it. On Linux use `smem -P hizir` (PSS), on Windows the
+"Memory (private working set)" column in Task Manager. Results are in
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Contributing
 

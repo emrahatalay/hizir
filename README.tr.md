@@ -1,6 +1,6 @@
 # Hızır: açık kaynak indirme yöneticisi
 
-[English](README.md) · Türkçe
+[English](README.md) · Türkçe · [Proje sayfası](https://eatalay.dev/projects/hizir)
 
 ![Hızır ana pencere](docs/screenshots/main.png)
 

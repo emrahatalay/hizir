@@ -6,7 +6,7 @@
 | macOS Apple Silicon (M1–M4) | `hizir-*-macos-arm64.dmg` |
 | macOS Intel | `hizir-*-macos-x64.dmg` |
 | Linux (x64) | `hizir-*-linux-x64.AppImage`, `.deb` or `.rpm` |
-| Browser extension | `hizir-extension-*.zip` (Chrome, Edge, Brave, Firefox, Zen) |
+| Browser extension | `hizir-extension-*.zip` (Chrome, Edge, Brave, Vivaldi, Arc, Firefox, Zen) |
 
 Download only the file for your platform. The `.app.tar.gz`, `.sig` and `latest.json` files are
 for automatic updates; the app fetches them itself.
@@ -23,4 +23,4 @@ earlier, install this version by hand once.
 - **Windows:** SmartScreen may warn; choose *More info → Run anyway*.
 
 Video downloads need `yt-dlp` and `ffmpeg` installed on your system. See the
-[README](https://github.com/emrahatalay/hizir#installation) for the browser extension setup.
+[README](https://github.com/emrahatalay/hizir#browser-extension) for the browser extension setup.
