@@ -25,6 +25,7 @@
 
   const tools = $derived<Tool[]>([
     { icon: "plus", label: t("toolbar.add"), onclick: () => ui.openAddDialog(), primary: true },
+    { icon: "globe", label: t("toolbar.grabber"), onclick: () => (ui.grabberOpen = true) },
     {
       icon: "play",
       label: t("toolbar.resume"),

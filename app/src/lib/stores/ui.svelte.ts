@@ -7,6 +7,7 @@ export type ListView = "table" | "cards";
 class UiStore {
   page: Page = $state("downloads");
   addDialogOpen = $state(false);
+  grabberOpen = $state(false);
   /** URL handed to the add dialog (e.g. pasted with Cmd+V on the list). */
   addDialogUrl = $state("");
 

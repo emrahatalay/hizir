@@ -15,6 +15,8 @@
 //! - `/slice/{size}/{start}/{end}/{name}`: bytes `[start, end)` as a file of their own.
 //! - `/hls/{size}/{count}/master.m3u8` and `/hls/{size}/{count}/media.m3u8`.
 //! - `/dash/{size}/{count}/manifest.mpd`: one representation `v`, first slice as init.
+//!
+//! `/site/{index,docs,deep}`: three linked HTML pages for the site grabber.
 
 use std::{
     fmt::Write as _,
@@ -83,6 +85,7 @@ impl TestServer {
             .route("/slice/{size}/{start}/{end}/{name}", get(serve_slice))
             .route("/hls/{size}/{count}/{name}", get(serve_hls))
             .route("/dash/{size}/{count}/manifest.mpd", get(serve_dash))
+            .route("/site/{page}", get(serve_site))
             .with_state(Arc::clone(&state));
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -230,6 +233,22 @@ async fn serve(
         let value = format!("bytes {start}-{}/{size}", end.saturating_sub(1));
         insert(response_headers, header::CONTENT_RANGE, &value);
     }
+    response
+}
+
+async fn serve_site(Path(page): Path<String>) -> Response {
+    let body = match page.as_str() {
+        "index" => r#"<a href="docs">Docs</a> <a href="/files/1000/a.zip">A</a>"#,
+        "docs" => r#"<a href="/site/deep">Deep</a> <a href="/files/2000/b.pdf">B</a>"#,
+        "deep" => r#"<a href="/files/3000/c.zip">C</a>"#,
+        _ => return status(StatusCode::NOT_FOUND),
+    };
+    let mut response = Response::new(Body::from(format!("<html><body>{body}</body></html>")));
+    insert(
+        response.headers_mut(),
+        header::CONTENT_TYPE,
+        "text/html; charset=utf-8",
+    );
     response
 }
 

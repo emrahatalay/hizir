@@ -10,8 +10,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_core::Stream;
 use hizir_core::{
-    domain::{ByteRange, FetchError, RemoteMeta, SourceRequest, Validator},
-    ports::{ByteStream, Fetcher},
+    domain::{ByteRange, FetchError, Header, RemoteMeta, SourceRequest, Validator},
+    ports::{ByteStream, Fetcher, PageSource},
 };
 use reqwest::{
     Client, RequestBuilder, Response, StatusCode,
@@ -154,6 +154,52 @@ fn check_response(
         (StatusCode::OK, Some(_)) => Err(FetchError::Unsupported("server ignored Range".into())),
         (status, None) if status.is_success() => Ok(()),
         (status, _) => Err(status_error(status)),
+    }
+}
+
+/// Pages larger than this are cut; links further down are not seen.
+const MAX_PAGE: usize = 4 * 1024 * 1024;
+
+#[async_trait]
+impl PageSource for HttpFetcher {
+    async fn page(
+        &self,
+        url: &Url,
+        headers: &[Header],
+    ) -> Result<Option<(Url, String)>, FetchError> {
+        let source = SourceRequest {
+            url: url.clone(),
+            headers: headers.to_vec(),
+        };
+        let mut response = self
+            .request(&source)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(network)?;
+        if !response.status().is_success() {
+            return Err(status_error(response.status()));
+        }
+        let html = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("html"));
+        if !html {
+            return Ok(None);
+        }
+        let final_url = response.url().clone();
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(network)? {
+            body.extend_from_slice(&chunk);
+            if body.len() >= MAX_PAGE {
+                break;
+            }
+        }
+        Ok(Some((
+            final_url,
+            String::from_utf8_lossy(&body).into_owned(),
+        )))
     }
 }
 

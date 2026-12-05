@@ -5,6 +5,7 @@ mod details;
 mod download;
 mod error;
 mod events;
+mod grabber;
 mod media;
 mod range;
 mod settings;
@@ -21,6 +22,7 @@ pub use download::{
 };
 pub use error::{EngineError, FailureReason, FetchError, StorageError, StoreError};
 pub use events::{LifecycleEvent, ProgressPatch};
+pub use grabber::{FoundLink, GrabOptions, extract_links, looks_like_page};
 pub use media::{
     ChoiceKind, ChoiceNote, MediaChoice, MediaError, MediaInfo, MediaJob, MediaKind, MediaOption,
     MediaPlan, MediaQuery, MediaStream, ResolvedMedia,

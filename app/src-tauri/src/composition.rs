@@ -57,7 +57,7 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
     let failures = sink.clone();
     let media_deps = MediaDeps {
         resolvers: vec![
-            Arc::new(ManifestResolver::new(fetcher)),
+            Arc::new(ManifestResolver::new(fetcher.clone())),
             Arc::new(YtDlpResolver::new(tools.clone())),
         ],
         muxer: Arc::new(FfmpegMuxer::new(tools)),
@@ -78,5 +78,6 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
         media,
         offers: Arc::default(),
         link_offers: Arc::default(),
+        pages: Arc::new(fetcher),
     })
 }

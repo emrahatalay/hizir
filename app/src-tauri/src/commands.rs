@@ -3,9 +3,14 @@
 // Tauri injects `State` by value; commands cannot take it by reference.
 #![allow(clippy::needless_pass_by_value)]
 
-use hizir_core::domain::{
-    DownloadDetails, DownloadId, DownloadPreview, DownloadView, EngineError, NewDownload,
-    QuotaStatus, Settings,
+use std::{sync::Arc, time::Duration};
+
+use hizir_core::{
+    app::grabber,
+    domain::{
+        DownloadDetails, DownloadId, DownloadPreview, DownloadView, EngineError, GrabOptions,
+        NewDownload, QuotaStatus, Settings,
+    },
 };
 use tauri::{AppHandle, State, WebviewWindow};
 
@@ -134,6 +139,52 @@ pub async fn accept_links(
     }
     let _ = window.close();
     Ok(added)
+}
+
+/// Crawls a site and opens the link picker with the files found. Returns how many.
+#[tauri::command]
+pub async fn grab_site(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    options: GrabOptions,
+) -> Result<usize> {
+    let options = options.normalized();
+    let settings = state.engine.settings();
+    let pages = Arc::clone(&state.pages);
+    let crawl = grabber::grab(&*pages, &options, |url| settings.headers_for(url, &[]));
+    let result = tokio::time::timeout(Duration::from_secs(180), crawl)
+        .await
+        .map_err(|_| "the site took too long".to_owned())??;
+    let links: Vec<flow::OfferedLink> = result
+        .files
+        .into_iter()
+        .take(crate::ipc::MAX_LINKS)
+        .map(|link| flow::OfferedLink {
+            url: link.url.to_string(),
+            text: link.text,
+            download: NewDownload {
+                sources: vec![link.url],
+                ..NewDownload::default()
+            },
+        })
+        .collect();
+    if links.is_empty() {
+        return Ok(0);
+    }
+    let count = links.len();
+    let title = url::Url::parse(options.url.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| options.url.clone());
+    flow::links(
+        &app,
+        flow::LinkOffer {
+            title,
+            page_url: options.url,
+            links,
+        },
+    );
+    Ok(count)
 }
 
 /// How much of the hourly quota is used.

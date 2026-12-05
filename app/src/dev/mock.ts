@@ -105,6 +105,8 @@ mockIPC(
         return settings;
       case "resize_window":
         return null;
+      case "grab_site":
+        return new Promise((resolve) => setTimeout(() => resolve(7), 1200));
       case "download_quota":
         return {
           limit: settings.hourlyQuota,

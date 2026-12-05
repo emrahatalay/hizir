@@ -192,7 +192,7 @@ fn to_new_download(download: BrowserDownload) -> Result<NewDownload, String> {
 }
 
 /// Most links a picker accepts; a page with more is cut, not refused.
-const MAX_LINKS: usize = 5000;
+pub const MAX_LINKS: usize = 5000;
 
 /// Keeps web links once each (first text wins); every link gets its own site's cookies.
 fn to_link_offer(batch: LinkBatch) -> Result<LinkOffer, String> {

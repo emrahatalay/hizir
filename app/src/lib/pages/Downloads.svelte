@@ -2,6 +2,7 @@
   import AddDownloadDialog from "../organisms/AddDownloadDialog.svelte";
   import DownloadList from "../organisms/DownloadList.svelte";
   import DownloadTable from "../organisms/DownloadTable.svelte";
+  import GrabberDialog from "../organisms/GrabberDialog.svelte";
   import RemoveDialog from "../organisms/RemoveDialog.svelte";
   import Toolbar from "../organisms/Toolbar.svelte";
   import { api } from "../api/client";
@@ -15,7 +16,12 @@
   // the dialog empty, Cmd/Ctrl+A selects all, Delete/Backspace removes, Enter opens.
   async function onkeydown(event: KeyboardEvent): Promise<void> {
     const target = event.target as HTMLElement;
-    if (ui.addDialogOpen || ui.removeRequest || target.closest("input, textarea, select, dialog"))
+    if (
+      ui.addDialogOpen ||
+      ui.grabberOpen ||
+      ui.removeRequest ||
+      target.closest("input, textarea, select, dialog")
+    )
       return;
     const command = event.metaKey || event.ctrlKey;
     if (command && event.key === "n") {
@@ -77,6 +83,7 @@
 </div>
 <AddDownloadDialog />
 <RemoveDialog />
+<GrabberDialog />
 
 <style>
   .list {

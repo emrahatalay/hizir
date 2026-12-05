@@ -28,6 +28,8 @@ pub struct AppState {
     pub media: hizir_core::app::MediaService,
     pub offers: std::sync::Arc<flow::Offers>,
     pub link_offers: std::sync::Arc<flow::LinkOffers>,
+    /// Reads pages for the site grabber (same HTTP client as downloads).
+    pub pages: std::sync::Arc<hizir_infra::HttpFetcher>,
 }
 
 fn main() {
@@ -78,6 +80,7 @@ fn main() {
             commands::resize_window,
             commands::download_details,
             commands::download_quota,
+            commands::grab_site,
             commands::set_queue,
             commands::get_links,
             commands::accept_links,

@@ -142,6 +142,43 @@ bir **hız grafiği** vardır: tamamlanan kısım boyanır, hızın ilerleme boy
 **Daha az ayrıntı** pencereyi küçültür (ad, yüzde, hız, kalan süre ve ince çubuk); seçim bir
 sonraki pencere için hatırlanır. İkisi de Ayarlar → Ağ bölümünden kapatılabilir.
 
+Ayrıntılı görünümde IDM'deki gibi **bağlantı çubuğu** (her bağlantının indirdiği bölüm ve eksik
+parçalar) ve **Bağlantıları göster** ile bağlantı tablosu (durum, indirilen, deneme) vardır.
+**Hız sınırı** sekmesi yalnızca bu indirmeyi sınırlar; **Bitince** sekmesi dosyayı açma, klasörde
+gösterme, ses çalma ya da bilgisayarı kapatma seçer (yalnızca bu çalışma için).
+
+### Ana pencere
+
+- **Tablo görünümü** (IDM gibi sütunlar: ad, boyut, durum, kalan süre, hız, eklenme tarihi;
+  sütun sırala, genişlik ve görünürlük hatırlanır) ya da kart görünümü. Çoklu seçim
+  (Shift/Cmd), sağ tık menüsü, klavye kısayolları (Delete, Enter, Space, Cmd+A).
+- **Kenar çubuğu:** durum (tümü/bitmemiş/bitmiş), kategoriler (yerleşik ve kullanıcının
+  tanımladıkları: uzantı ya da site ile, kendi klasörüyle) ve kuyruklar; her birinde sayı.
+- **Araç çubuğu:** ekle, site tara, sürdür, duraklat, tümünü durdur, kaldır, bitenleri temizle,
+  zamanlayıcı, ayarlar, arama.
+- **Sürükle bırak:** bir bağlantıyı pencereye bırakmak ekleme penceresini açar; biten dosyalar
+  listeden Finder'a/masaüstüne sürüklenebilir.
+- **Kuyruklar ve zamanlayıcı:** ana kuyruğa ek olarak istenen kadar kuyruk; her birinin eşzamanlı
+  indirme sayısı ve haftanın günlerine göre zaman aralığı var.
+- **Saatlik kota:** Ayarlar'da saatte en fazla kaç MB indirileceği; dolunca indirmeler saat
+  bitene kadar 1 KB/sn'ye düşer, kenar çubuğunda kalan miktar görünür.
+- **Site girişleri:** site başına kullanıcı adı ve parola (HTTP Basic), alt alan adlarına da
+  uygulanır.
+- **Virüs taraması:** her biten dosyada kullanıcının seçtiği program (`{file}` yer tutuculu
+  parametrelerle) çalışır; sıfır dışı çıkış kodunda bildirim gösterilir.
+
+### Tümünü indir ve site tarayıcı
+
+Sayfada sağ tık → **Hızır ile tüm bağlantıları indir** (seçim varsa **seçili bağlantıları**)
+sayfadaki bağlantıları, resim ve video kaynaklarını uygulamaya gönderir. Sayfada bağlantı içeren
+bir alan seçilince yanında **Hızır ile N bağlantıyı indir** düğmesi de çıkar. Uygulamada açılan
+pencerede bağlantılar türe göre süzülür, aranır, seçilir; klasör ve kuyruk seçilip indirilir.
+Çerezler site başına aktarılır.
+
+**Site tara** (araç çubuğu) bir başlangıç sayfasından bağlantıları izler: derinlik (0–5), en
+fazla sayfa (500'e kadar), dosya türleri (`zip pdf` gibi) ve yalnızca aynı sitedeki sayfalar.
+Bulunan dosyalar aynı seçim penceresinde açılır.
+
 ### Video ve ses indirme
 
 Sayfada bir `<video>` ya da `<audio>` oynatılınca üzerinde **Hızır ile indir** düğmesi çıkar.

@@ -4,6 +4,7 @@ pub mod adaptive;
 pub mod backoff;
 mod buffers;
 mod engine;
+pub mod grabber;
 pub mod hosts;
 mod media;
 pub mod metrics;
