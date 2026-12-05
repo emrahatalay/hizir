@@ -95,6 +95,46 @@ pub fn show_progress(app: AppHandle, id: DownloadId) {
     window::open_progress(&app, id);
 }
 
+/// The links waiting in link picker `id`.
+#[tauri::command]
+pub fn get_links(state: State<'_, AppState>, id: u64) -> Option<flow::LinkOffer> {
+    state.link_offers.get(id)
+}
+
+/// Adds the chosen links (indexes into the offer) and closes the picker.
+#[tauri::command]
+pub async fn accept_links(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: u64,
+    chosen: Vec<usize>,
+    directory: Option<std::path::PathBuf>,
+    queue: u32,
+    start_paused: bool,
+) -> Result<usize> {
+    let offer = state
+        .link_offers
+        .take(id)
+        .ok_or("these links are no longer waiting")?;
+    let mut added = 0;
+    for index in chosen {
+        let Some(link) = offer.links.get(index) else {
+            continue;
+        };
+        let download = NewDownload {
+            directory: directory.clone(),
+            queue,
+            start_paused,
+            ..link.download.clone()
+        };
+        if state.engine.add(download).await.is_ok() {
+            added += 1;
+        }
+    }
+    let _ = window.close();
+    Ok(added)
+}
+
 /// Live connection and segment view for the progress window.
 #[tauri::command]
 pub fn download_details(state: State<'_, AppState>, id: DownloadId) -> Option<DownloadDetails> {

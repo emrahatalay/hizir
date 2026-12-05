@@ -15,6 +15,8 @@
 
 const HOST = "app.hizir.native";
 const MENU_ID = "hizir-download";
+const MENU_ALL = "hizir-all-links";
+const MENU_SELECTION = "hizir-selected-links";
 /** URLs we gave back to the browser; their next onCreated must not be captured again. */
 const returned = new Set();
 
@@ -93,6 +95,33 @@ async function handOver(url, { fileName, referrer } = {}) {
     userAgent: navigator.userAgent,
   });
   if (!response?.ok) throw new Error(response?.error ?? "no response");
+}
+
+/** Sends a page's links to the app, which opens its link picker. Each site's cookies go along
+ *  so signed-in downloads keep working. */
+async function sendLinks(links, { pageUrl, title }) {
+  const origins = [...new Set(links.map((link) => new URL(link.url).origin))];
+  const cookies = new Map(
+    await Promise.all(origins.map(async (origin) => [origin, await cookieHeader(`${origin}/`)])),
+  );
+  const response = await chrome.runtime.sendNativeMessage(HOST, {
+    type: "links",
+    pageUrl,
+    title: title || undefined,
+    userAgent: navigator.userAgent,
+    links: links.map((link) => ({
+      url: link.url,
+      text: link.text || undefined,
+      cookies: cookies.get(new URL(link.url).origin),
+    })),
+  });
+  if (!response?.ok) throw new Error(response?.error ?? "no response");
+}
+
+/** Asks the page's link collector (links.js) for its links. */
+async function collectLinks(tabId, selection) {
+  const answer = await chrome.tabs.sendMessage(tabId, { type: "links:collect", selection }, { frameId: 0 });
+  return answer ?? { links: [] };
 }
 
 /** Chromium only: hides the download bubble while downloads go to Hızır. */
@@ -220,7 +249,19 @@ async function closeBlankTab(details) {
   if (tab?.url === "about:blank") await chrome.tabs.remove(tab.id);
 }
 
-chrome.contextMenus.onClicked.addListener(async (info) => {
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === MENU_ALL || info.menuItemId === MENU_SELECTION) {
+    if (tab?.id === undefined) return;
+    try {
+      const { links, title } = await collectLinks(tab.id, info.menuItemId === MENU_SELECTION);
+      if (links.length === 0) throw new Error("no links");
+      await sendLinks(links, { pageUrl: info.pageUrl ?? tab.url, title: title ?? tab.title });
+    } catch (error) {
+      console.warn("Hızır:", error.message);
+      await flashError();
+    }
+    return;
+  }
   if (info.menuItemId !== MENU_ID) return;
   const url = info.linkUrl || info.srcUrl;
   if (!url) return;
@@ -251,6 +292,18 @@ async function setUp() {
     title: t("menuDownload"),
     contexts: ["link", "image", "video", "audio"],
     targetUrlPatterns: ["http://*/*", "https://*/*"],
+  });
+  chrome.contextMenus.create({
+    id: MENU_SELECTION,
+    title: t("menuSelectedLinks"),
+    contexts: ["selection"],
+    documentUrlPatterns: ["http://*/*", "https://*/*"],
+  });
+  chrome.contextMenus.create({
+    id: MENU_ALL,
+    title: t("menuAllLinks"),
+    contexts: ["page", "selection", "link"],
+    documentUrlPatterns: ["http://*/*", "https://*/*"],
   });
   await showState();
   await syncDownloadUi();
@@ -395,6 +448,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     },
     "media:grab": async () => {
       await mediaRequest("grab", message.query, message.choice);
+      return { ok: true };
+    },
+    "links:send": async () => {
+      await sendLinks(message.links ?? [], { pageUrl: sender.tab?.url, title: message.title });
       return { ok: true };
     },
   };

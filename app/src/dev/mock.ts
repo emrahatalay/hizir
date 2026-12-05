@@ -107,6 +107,24 @@ mockIPC(
         return null;
       case "add_download":
         return 7;
+      case "get_links":
+        return {
+          title: "Örnek indirme sayfası",
+          pageUrl: "https://example.com/downloads",
+          links: [
+            { url: "https://example.com/files/setup-2.4.dmg", text: "macOS sürümü" },
+            { url: "https://example.com/files/setup-2.4.exe", text: "Windows sürümü" },
+            { url: "https://example.com/files/manual.pdf", text: "Kullanım kılavuzu" },
+            { url: "https://example.com/files/source.tar.gz", text: "Kaynak kod" },
+            { url: "https://cdn.example.com/media/intro.mp4", text: "Tanıtım videosu" },
+            { url: "https://cdn.example.com/media/theme.mp3", text: "Müzik" },
+            { url: "https://example.com/files/disk.iso", text: "Kurulum diski" },
+            { url: "https://example.com/about", text: "Hakkında" },
+            { url: "https://example.com/blog/index.php", text: "Blog" },
+          ],
+        };
+      case "accept_links":
+        return 3;
       case "get_offer":
         return {
           sources: ["https://releases.example.com/tools/hizir-demo-2.4.1.dmg"],

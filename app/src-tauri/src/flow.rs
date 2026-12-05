@@ -10,35 +10,75 @@ use std::{
 };
 
 use hizir_core::domain::{DownloadId, NewDownload};
+use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::{AppState, window};
 
-/// Downloads waiting for the user's answer in an information dialog.
-#[derive(Debug, Default)]
-pub struct Offers {
+/// Things waiting for the user's answer in a dialog window, by window number.
+#[derive(Debug)]
+pub struct Pending<T> {
     next: AtomicU64,
-    pending: Mutex<HashMap<u64, NewDownload>>,
+    pending: Mutex<HashMap<u64, T>>,
 }
 
-impl Offers {
-    pub fn put(&self, download: NewDownload) -> u64 {
+impl<T> Default for Pending<T> {
+    fn default() -> Self {
+        Self {
+            next: AtomicU64::new(0),
+            pending: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl<T: Clone> Pending<T> {
+    pub fn put(&self, value: T) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        self.lock().insert(id, download);
+        self.lock().insert(id, value);
         id
     }
 
-    pub fn get(&self, id: u64) -> Option<NewDownload> {
+    pub fn get(&self, id: u64) -> Option<T> {
         self.lock().get(&id).cloned()
     }
 
-    pub fn take(&self, id: u64) -> Option<NewDownload> {
+    pub fn take(&self, id: u64) -> Option<T> {
         self.lock().remove(&id)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, NewDownload>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, T>> {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Downloads waiting in an information dialog.
+pub type Offers = Pending<NewDownload>;
+
+/// Links of a page waiting in the link picker. Each download already carries its headers.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkOffer {
+    pub title: String,
+    pub page_url: String,
+    pub links: Vec<OfferedLink>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferedLink {
+    pub url: String,
+    pub text: String,
+    #[serde(skip)]
+    pub download: NewDownload,
+}
+
+pub type LinkOffers = Pending<LinkOffer>;
+
+/// A page's links from the browser: the picker window lets the user choose.
+pub fn links(app: &AppHandle, offer: LinkOffer) {
+    let state = app.state::<AppState>();
+    let id = state.link_offers.put(offer);
+    window::open_links(app, id);
 }
 
 /// A download from the browser: shown in the information dialog, or started at once.

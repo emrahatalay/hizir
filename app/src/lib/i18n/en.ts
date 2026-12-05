@@ -223,6 +223,18 @@ export const en = {
   "categories.clearFolder": "Default",
   "categories.add": "Add category",
   "categories.newName": "Category {number}",
+  "links.title": "Links on “{page}”",
+  "links.loading": "Loading links…",
+  "links.gone": "These links are no longer waiting.",
+  "links.search": "Search address or text",
+  "links.kind": "File type",
+  "links.showPages": "Show web pages too",
+  "links.count": "{chosen} of {total} links chosen",
+  "links.selectAll": "Select all",
+  "links.selectNone": "Select none",
+  "links.list": "Links",
+  "links.none": "No links match the filter",
+  "links.download": "Download {count} files",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -1,11 +1,10 @@
 <script lang="ts">
-  import Select from "../atoms/Select.svelte";
-  import { queueOptions } from "../stores/bulk";
-  import { settings } from "../stores/settings.svelte";
-
   // IDM-style "download file info" dialog: what the server says about the file and where it
   // will be saved, editable before the download starts.
   import { onMount } from "svelte";
+  import Select from "../atoms/Select.svelte";
+  import { queueOptions } from "../stores/bulk";
+  import { settings } from "../stores/settings.svelte";
   import Button from "../atoms/Button.svelte";
   import Input from "../atoms/Input.svelte";
   import FormField from "../molecules/FormField.svelte";

@@ -54,5 +54,19 @@
   },
   "mediaDrm": {
     "message": "This content is DRM-protected and cannot be downloaded"
+  },
+  "menuAllLinks": {
+    "message": "Download all links with Hızır…"
+  },
+  "menuSelectedLinks": {
+    "message": "Download selected links with Hızır…"
+  },
+  "linksButton": {
+    "message": "Download $COUNT$ links with Hızır",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

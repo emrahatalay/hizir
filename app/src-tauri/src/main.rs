@@ -27,6 +27,7 @@ pub struct AppState {
     pub sink: Arc<sink::TauriSink>,
     pub media: hizir_core::app::MediaService,
     pub offers: std::sync::Arc<flow::Offers>,
+    pub link_offers: std::sync::Arc<flow::LinkOffers>,
 }
 
 fn main() {
@@ -77,6 +78,8 @@ fn main() {
             commands::resize_window,
             commands::download_details,
             commands::set_queue,
+            commands::get_links,
+            commands::accept_links,
             commands::get_after_done,
             commands::set_after_done,
         ])
@@ -112,6 +115,18 @@ fn main() {
                 label[window::CONFIRM_PREFIX.len()..].parse::<u64>(),
             ) {
                 state.offers.take(offer);
+            }
+        }
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label.starts_with(window::LINKS_PREFIX) => {
+            if let (Some(state), Ok(offer)) = (
+                handle.try_state::<AppState>(),
+                label[window::LINKS_PREFIX.len()..].parse::<u64>(),
+            ) {
+                state.link_offers.take(offer);
             }
         }
         #[cfg(target_os = "macos")]

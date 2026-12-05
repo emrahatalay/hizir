@@ -8,6 +8,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 pub const MAIN: &str = "main";
 pub const CONFIRM_PREFIX: &str = "confirm-";
 pub const PROGRESS_PREFIX: &str = "progress-";
+pub const LINKS_PREFIX: &str = "links-";
 
 /// The information dialog for pending download `offer`.
 pub fn open_confirm(app: &AppHandle, offer: u64) {
@@ -17,6 +18,17 @@ pub fn open_confirm(app: &AppHandle, offer: u64) {
         &format!("confirm/{offer}"),
         (560.0, 430.0),
         (448.0, 344.0),
+    );
+}
+
+/// The link picker for a page's links (`offer` in `LinkOffers`).
+pub fn open_links(app: &AppHandle, offer: u64) {
+    open_dialog(
+        app,
+        &format!("{LINKS_PREFIX}{offer}"),
+        &format!("links/{offer}"),
+        (820.0, 600.0),
+        (560.0, 400.0),
     );
 }
 

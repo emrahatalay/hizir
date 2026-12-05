@@ -14,6 +14,9 @@ import type { NewDownload } from "./bindings/NewDownload";
 import type { ProgressPatch } from "./bindings/ProgressPatch";
 import type { Settings } from "./bindings/Settings";
 
+/** A page's links waiting in the link picker (see `flow.rs`). */
+export type LinkOffer = { title: string; pageUrl: string; links: { url: string; text: string }[] };
+
 /** Actions run when one download completes (see `after.rs`). */
 export type AfterDone = {
   openFile: boolean;
@@ -44,6 +47,14 @@ export const api = {
   dismissOffer: (id: number) => invoke<void>("dismiss_offer", { id }),
   showProgress: (id: DownloadId) => invoke<void>("show_progress", { id }),
   closeWindow: () => invoke<void>("close_window"),
+  getLinks: (id: number) => invoke<LinkOffer | null>("get_links", { id }),
+  acceptLinks: (
+    id: number,
+    chosen: number[],
+    directory: string | null,
+    queue: number,
+    startPaused: boolean,
+  ) => invoke<number>("accept_links", { id, chosen, directory, queue, startPaused }),
   details: (id: DownloadId) => invoke<DownloadDetails | null>("download_details", { id }),
   getAfterDone: (id: DownloadId) => invoke<AfterDone>("get_after_done", { id }),
   setAfterDone: (ids: DownloadId[], actions: AfterDone) =>

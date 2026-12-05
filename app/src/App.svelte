@@ -3,6 +3,7 @@
   import { api } from "./lib/api/client";
   import ConfirmDownload from "./lib/pages/ConfirmDownload.svelte";
   import DownloadProgress from "./lib/pages/DownloadProgress.svelte";
+  import LinkPicker from "./lib/pages/LinkPicker.svelte";
   import Downloads from "./lib/pages/Downloads.svelte";
   import Scheduler from "./lib/pages/Scheduler.svelte";
   import Settings from "./lib/pages/Settings.svelte";
@@ -18,8 +19,8 @@
   onMount(() => {
     void settings.load();
     downloads.categorize = categories.of;
-    // The information dialog needs no download list or live events.
-    if (route.page === "confirm") return;
+    // The information dialog and the link picker need no download list or live events.
+    if (route.page === "confirm" || route.page === "links") return;
     const listeners = Promise.all([
       api.onProgress(downloads.onProgress),
       api.onLifecycle(downloads.onLifecycle),
@@ -31,6 +32,8 @@
 
 {#if route.page === "confirm"}
   <ConfirmDownload offer={route.id} />
+{:else if route.page === "links"}
+  <LinkPicker offer={route.id} />
 {:else if route.page === "progress"}
   <DownloadProgress id={route.id} />
 {:else}

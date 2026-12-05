@@ -18,6 +18,28 @@ pub enum Request {
     Inspect(MediaRequest),
     /// Start the quality `MediaRequest::choice`.
     Grab(MediaRequest),
+    /// Links of a page ("download all") or of the selection, for the user to pick from.
+    Links(LinkBatch),
+}
+
+/// Links collected from a page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LinkBatch {
+    pub page_url: String,
+    pub title: Option<String>,
+    pub user_agent: Option<String>,
+    pub links: Vec<PageLink>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PageLink {
+    pub url: String,
+    /// The link's text or an image's alt text.
+    pub text: Option<String>,
+    /// `Cookie` header for the link's site.
+    pub cookies: Option<String>,
 }
 
 /// A media element the extension found on a page.
@@ -109,6 +131,18 @@ mod tests {
         );
         let ping: Request = serde_json::from_str(r#"{"type":"ping"}"#).unwrap();
         assert_eq!(ping, Request::Ping);
+    }
+
+    #[test]
+    fn link_batches() {
+        let json = r#"{"type":"links","pageUrl":"https://a.test/","title":"A","links":[{"url":"https://a.test/x.zip","text":"X"}]}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        let Request::Links(batch) = request else {
+            panic!("not a link batch");
+        };
+        assert_eq!(batch.page_url, "https://a.test/");
+        assert_eq!(batch.links[0].text.as_deref(), Some("X"));
+        assert_eq!(batch.links[0].cookies, None);
     }
 
     #[test]

@@ -17,9 +17,11 @@ use hizir_core::{
 use hizir_native_host::{
     discovery::{self, Endpoint},
     install,
-    protocol::{BrowserDownload, Envelope, MediaRequest, Request, Response},
+    protocol::{BrowserDownload, Envelope, LinkBatch, MediaRequest, Request, Response},
 };
 use tauri::{AppHandle, Manager};
+
+use crate::flow::{LinkOffer, OfferedLink};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -144,6 +146,19 @@ async fn respond(bridge: &Bridge, request: Request) -> Response {
                 Err(message) => Response::error(message),
             }
         }
+        // An explicit menu click, like the media button: works with capture turned off.
+        Request::Links(batch) => {
+            let Some(app) = &bridge.app else {
+                return Response::error("no window to show the links in");
+            };
+            match to_link_offer(batch) {
+                Ok(offer) => {
+                    crate::flow::links(app, offer);
+                    Response::ok(capture)
+                }
+                Err(message) => Response::error(message),
+            }
+        }
         Request::Download(_) if !capture => Response::error("browser capture is turned off"),
         Request::Download(download) => {
             let new = match to_new_download(download) {
@@ -173,6 +188,54 @@ fn to_new_download(download: BrowserDownload) -> Result<NewDownload, String> {
         file_name: download.file_name.filter(|name| !name.trim().is_empty()),
         headers: browser_headers(download.cookies, download.referrer, download.user_agent),
         ..NewDownload::default()
+    })
+}
+
+/// Most links a picker accepts; a page with more is cut, not refused.
+const MAX_LINKS: usize = 5000;
+
+/// Keeps web links once each (first text wins); every link gets its own site's cookies.
+fn to_link_offer(batch: LinkBatch) -> Result<LinkOffer, String> {
+    let referrer = Some(batch.page_url.clone()).filter(|url| !url.is_empty());
+    let mut seen = std::collections::HashSet::new();
+    let links: Vec<OfferedLink> = batch
+        .links
+        .into_iter()
+        .filter_map(|link| {
+            let mut url = web_url(&link.url).ok()?;
+            url.set_fragment(None);
+            if !seen.insert(url.to_string()) {
+                return None;
+            }
+            Some(OfferedLink {
+                url: url.to_string(),
+                text: link
+                    .text
+                    .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .unwrap_or_default(),
+                download: NewDownload {
+                    sources: vec![url],
+                    headers: browser_headers(
+                        link.cookies,
+                        referrer.clone(),
+                        batch.user_agent.clone(),
+                    ),
+                    ..NewDownload::default()
+                },
+            })
+        })
+        .take(MAX_LINKS)
+        .collect();
+    if links.is_empty() {
+        return Err("no downloadable links".into());
+    }
+    Ok(LinkOffer {
+        title: batch
+            .title
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| batch.page_url.clone()),
+        page_url: batch.page_url,
+        links,
     })
 }
 
@@ -300,6 +363,40 @@ mod tests {
             ..BrowserDownload::default()
         });
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn link_batches_keep_web_links_once_with_their_cookies() {
+        use hizir_native_host::protocol::PageLink;
+        let link = |url: &str, text: &str, cookies: Option<&str>| PageLink {
+            url: url.into(),
+            text: Some(text.into()),
+            cookies: cookies.map(Into::into),
+        };
+        let offer = to_link_offer(LinkBatch {
+            page_url: "https://a.test/page".into(),
+            title: None,
+            user_agent: Some("UA".into()),
+            links: vec![
+                link("https://a.test/x.zip", "  The   X ", Some("s=1")),
+                link("https://a.test/x.zip#again", "dupe", None),
+                link("javascript:alert(1)", "bad", None),
+                link("https://b.test/y.pdf", "Y", None),
+            ],
+        })
+        .unwrap();
+        assert_eq!(offer.title, "https://a.test/page", "no title: the address");
+        let urls: Vec<&str> = offer.links.iter().map(|link| link.url.as_str()).collect();
+        assert_eq!(urls, ["https://a.test/x.zip", "https://b.test/y.pdf"]);
+        assert_eq!(offer.links[0].text, "The X");
+        let names: Vec<&str> = offer.links[0]
+            .download
+            .headers
+            .iter()
+            .map(|header| header.name.as_str())
+            .collect();
+        assert_eq!(names, ["Cookie", "Referer", "User-Agent"]);
+        assert!(to_link_offer(LinkBatch::default()).is_err());
     }
 
     mod endpoint {

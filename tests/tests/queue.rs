@@ -140,10 +140,22 @@ async fn each_queue_has_its_own_slots_and_window() {
     assert_eq!(state(main), Some(DownloadState::Running));
     assert_eq!(state(second), Some(DownloadState::Running), "own slot");
     assert_eq!(state(night), Some(DownloadState::Queued), "window closed");
-    assert_eq!(state(moved), Some(DownloadState::Queued), "main queue is full");
+    assert_eq!(
+        state(moved),
+        Some(DownloadState::Queued),
+        "main queue is full"
+    );
 
     harness.engine.set_queue(main, 2).await.unwrap();
     tokio::time::sleep(Duration::from_millis(1000)).await;
-    assert_eq!(state(main), Some(DownloadState::Queued), "moved into the closed window");
-    assert_eq!(state(moved), Some(DownloadState::Running), "took the freed slot");
+    assert_eq!(
+        state(main),
+        Some(DownloadState::Queued),
+        "moved into the closed window"
+    );
+    assert_eq!(
+        state(moved),
+        Some(DownloadState::Running),
+        "took the freed slot"
+    );
 }

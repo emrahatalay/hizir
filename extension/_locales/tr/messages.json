@@ -54,5 +54,19 @@
   },
   "mediaDrm": {
     "message": "Bu içerik DRM korumalı, indirilemez"
+  },
+  "menuAllLinks": {
+    "message": "Hızır ile tüm bağlantıları indir…"
+  },
+  "menuSelectedLinks": {
+    "message": "Hızır ile seçili bağlantıları indir…"
+  },
+  "linksButton": {
+    "message": "Hızır ile $COUNT$ bağlantıyı indir",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

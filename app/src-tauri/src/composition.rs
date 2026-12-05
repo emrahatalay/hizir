@@ -77,5 +77,6 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
         sink,
         media,
         offers: Arc::default(),
+        link_offers: Arc::default(),
     })
 }
