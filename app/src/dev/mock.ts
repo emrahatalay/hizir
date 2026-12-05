@@ -78,6 +78,8 @@ mockIPC(
       case "save_settings":
         settings = (args as { settings: Settings }).settings;
         return settings;
+      case "resize_window":
+        return null;
       case "add_download":
         return 7;
       case "get_offer":

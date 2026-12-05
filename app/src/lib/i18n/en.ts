@@ -101,6 +101,10 @@ export const en = {
   "action.showProgress": "Progress window",
   "settings.confirmDownloads": "Show file info before a download starts",
   "settings.progressWindow": "Open a progress window for every download",
+  "progress.percent": "{percent}% complete",
+  "progress.speedLabel": "Speed: {speed}",
+  "progress.more": "More details",
+  "progress.less": "Fewer details",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -137,7 +137,10 @@ açılır: adres, sunucu, boyut, sürdürülebilirlik (paralel bağlantı deste�
 klasörü. Ad ve klasör değiştirilebilir; **İndirmeyi başlat**, **Sonra indir** (duraklatılmış
 ekler) ya da **Vazgeç**. İndirme başlayınca ayrı bir **ilerleme penceresi** açılır (boyut,
 indirilen, hız, kalan süre, bağlantı; duraklat/sürdür/iptal, bitince dosyayı aç). Listede bir
-satıra çift tıklamak da bu pencereyi açar. İkisi de Ayarlar → Ağ bölümünden kapatılabilir.
+satıra çift tıklamak da bu pencereyi açar. Pencerede Windows 11 kopyalama penceresi gibi geniş
+bir **hız grafiği** vardır: tamamlanan kısım boyanır, hızın ilerleme boyunca değişimi çizilir.
+**Daha az ayrıntı** pencereyi küçültür (ad, yüzde, hız, kalan süre ve ince çubuk); seçim bir
+sonraki pencere için hatırlanır. İkisi de Ayarlar → Ağ bölümünden kapatılabilir.
 
 ### Video ve ses indirme
 

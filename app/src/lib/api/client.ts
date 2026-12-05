@@ -33,6 +33,7 @@ export const api = {
   dismissOffer: (id: number) => invoke<void>("dismiss_offer", { id }),
   showProgress: (id: DownloadId) => invoke<void>("show_progress", { id }),
   closeWindow: () => invoke<void>("close_window"),
+  resizeWindow: (width: number, height: number) => invoke<void>("resize_window", { width, height }),
 
   readClipboard: () => readText().catch(() => ""),
   pickFolder: async (): Promise<string | null> => {

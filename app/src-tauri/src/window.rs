@@ -16,20 +16,29 @@ pub fn open_confirm(app: &AppHandle, offer: u64) {
         &format!("{CONFIRM_PREFIX}{offer}"),
         &format!("confirm/{offer}"),
         (560.0, 430.0),
+        (448.0, 344.0),
     );
 }
 
-/// The progress window of a download; focused if already open.
+/// The progress window of a download; focused if already open. It opens detailed; the page
+/// shrinks it to the compact size (see `resize_window`) when that was the last choice.
 pub fn open_progress(app: &AppHandle, id: DownloadId) {
     open_dialog(
         app,
         &format!("{PROGRESS_PREFIX}{}", id.0),
         &format!("progress/{}", id.0),
-        (500.0, 330.0),
+        (540.0, 470.0),
+        (380.0, 170.0),
     );
 }
 
-fn open_dialog(app: &AppHandle, label: &str, route: &str, (width, height): (f64, f64)) {
+fn open_dialog(
+    app: &AppHandle,
+    label: &str,
+    route: &str,
+    (width, height): (f64, f64),
+    (min_width, min_height): (f64, f64),
+) {
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -40,7 +49,7 @@ fn open_dialog(app: &AppHandle, label: &str, route: &str, (width, height): (f64,
     let built = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Hızır")
         .inner_size(width, height)
-        .min_inner_size(width * 0.8, height * 0.8)
+        .min_inner_size(min_width, min_height)
         .center()
         .always_on_top(true)
         .initialization_script(&script)

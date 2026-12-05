@@ -72,6 +72,7 @@ fn main() {
             commands::dismiss_offer,
             commands::show_progress,
             commands::close_window,
+            commands::resize_window,
         ])
         .build(tauri::generate_context!());
 

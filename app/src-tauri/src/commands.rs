@@ -101,6 +101,16 @@ pub fn close_window(window: WebviewWindow) {
     let _ = window.close();
 }
 
+/// Resizes the calling window (progress window: detailed ↔ compact), keeping its top-left corner.
+#[tauri::command]
+pub fn resize_window(window: WebviewWindow, width: f64, height: f64) {
+    if !(width.is_finite() && height.is_finite()) {
+        return;
+    }
+    let size = tauri::LogicalSize::new(width.clamp(200.0, 2000.0), height.clamp(120.0, 2000.0));
+    let _ = window.set_size(size);
+}
+
 #[tauri::command]
 pub async fn pause(state: State<'_, AppState>, id: DownloadId) -> Result<()> {
     state.engine.pause(id).await.map_err(message)

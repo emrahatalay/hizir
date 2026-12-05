@@ -103,4 +103,8 @@ export const tr: Record<MessageKey, string> = {
   "action.showProgress": "İlerleme penceresi",
   "settings.confirmDownloads": "İndirme başlamadan önce dosya bilgisini göster",
   "settings.progressWindow": "Her indirme için ilerleme penceresi aç",
+  "progress.percent": "%{percent} tamamlandı",
+  "progress.speedLabel": "Hız: {speed}",
+  "progress.more": "Daha fazla ayrıntı",
+  "progress.less": "Daha az ayrıntı",
 };

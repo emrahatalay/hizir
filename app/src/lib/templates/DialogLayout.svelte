@@ -2,10 +2,15 @@
   // Frame of the small dialog windows (information, progress): title, body, button row.
   import type { Snippet } from "svelte";
 
-  let { title, children, footer }: { title: string; children: Snippet; footer: Snippet } = $props();
+  let {
+    title,
+    compact = false,
+    children,
+    footer,
+  }: { title: string; compact?: boolean; children: Snippet; footer: Snippet } = $props();
 </script>
 
-<div class="dialog">
+<div class="dialog" class:compact>
   <h1 {title}>{title}</h1>
   <div class="body">{@render children()}</div>
   <footer>{@render footer()}</footer>
@@ -37,8 +42,20 @@
     flex-direction: column;
     gap: var(--space-3);
   }
+  .compact h1 {
+    padding: var(--space-3) var(--space-4) var(--space-2);
+    font-size: var(--text-md);
+  }
+  .compact .body {
+    padding: 0 var(--space-4);
+    gap: var(--space-2);
+  }
+  .compact footer {
+    padding: var(--space-2) var(--space-4);
+  }
   footer {
     display: flex;
+    align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-5) var(--space-4);

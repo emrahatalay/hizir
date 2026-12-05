@@ -46,6 +46,7 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Medya parçalarının "tamamlandı" bildirimi gösterilmez (`*.partN.ext`) | Kullanıcı yalnızca birleşmiş dosya için bildirim alır; parça hatası yine bildirilir. |
 | Bilgi ve ilerleme pencereleri (IDM tarzı) aynı frontend'in küçük pencereleri; sayfa `initialization_script` ile `__HIZIR_ROUTE__` | URL'ye hash koymak `WebviewUrl::App`'te güvenilir değil; tek paket, ayrı giriş noktası yok. Pencereler kapatılınca yok edilir. |
 | `TauriSink::is_active` herhangi bir pencere açıkken | İlerleme penceresi ana pencere kapalıyken de canlı veri almalı. |
+| İlerleme penceresi: Windows 11 tarzı hız grafiği (x = ilerleme, y = hız) + sıkıştırılmış mod; seçim `localStorage`'da, pencere `resize_window` ile boyutlanır | Kopyalama penceresindeki gibi hızın değişimi bir bakışta görülür; küçük modda yalnızca ad, yüzde, hız ve çubuk. Grafik pencere açıldığı andan itibaren çizilir (geçmiş saklanmaz). |
 | Koyu tema nötr gri (VS Code: `#1e1e1e`, `#252526`, `#3c3c3c`, metin `#cccccc`) | Kullanıcı mavi tonlu koyu temayı istemedi. |
 | Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
 
