@@ -45,7 +45,9 @@ pub(crate) async fn run(inner: Arc<Inner>) {
             count += 1;
             let checkpoint = count.is_multiple_of(CHECKPOINT_EVERY);
             on_tick(&inner, checkpoint);
-            if checkpoint {
+            // Tasks answer a checkpoint request within a tick (snapshot + fsync), so their
+            // checkpoints are written together, in one transaction, on the following tick.
+            if count % CHECKPOINT_EVERY == 1 {
                 inner.flush_checkpoints().await;
             }
             if count.is_multiple_of(SCHEDULE_EVERY) {

@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::{
+    backoff::{backoff_delay, random_unit},
     engine::Inner,
     planner::{MIN_SPLIT, initial_plan},
     table::SegmentTable,
@@ -138,7 +139,8 @@ async fn prepare(
             headers: record.headers.clone(),
         })
         .collect();
-    let meta = stoppable(cancel, fetcher.probe(&sources[0])).await??;
+    let retries = inner.settings().max_retries;
+    let meta = probe_with_retry(&*fetcher, &sources[0], retries, cancel).await?;
     sources[0].url = meta.effective_url.clone();
     sources = keep_matching_mirrors(&*fetcher, sources, &meta, cancel).await?;
 
@@ -181,6 +183,31 @@ async fn prepare(
         sink,
         ranges,
     })
+}
+
+/// The first request is retried like any segment: a busy server or a dropped connection
+/// must not fail the whole download.
+async fn probe_with_retry(
+    fetcher: &dyn Fetcher,
+    source: &SourceRequest,
+    retries: u8,
+    cancel: &CancellationToken,
+) -> Result<RemoteMeta, PrepareError> {
+    let mut attempt = 0u32;
+    loop {
+        match stoppable(cancel, fetcher.probe(source)).await? {
+            Ok(meta) => return Ok(meta),
+            Err(error) if error.is_retryable() && attempt < u32::from(retries) => {
+                stoppable(
+                    cancel,
+                    tokio::time::sleep(backoff_delay(attempt, random_unit())),
+                )
+                .await?;
+                attempt += 1;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 async fn keep_matching_mirrors(

@@ -59,10 +59,22 @@ impl Language {
     }
 }
 
+/// Color scheme of the UI; `System` follows the operating system's light/dark setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Settings {
+    pub theme: Theme,
     /// `None` follows the operating system language.
     pub language: Option<Language>,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -87,6 +99,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            theme: Theme::System,
             language: None,
             download_dir: PathBuf::new(),
             connections: Connections::Adaptive,

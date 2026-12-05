@@ -1,0 +1,441 @@
+//! SQLite persistence on a dedicated thread.
+//!
+//! `rusqlite` is synchronous and fast; all writes are batched and rare, so one connection on
+//! one thread, fed through a channel, is simpler than an async driver and never blocks Tokio.
+
+use std::{path::Path, sync::mpsc, thread};
+
+use async_trait::async_trait;
+use hizir_core::{
+    domain::{
+        ByteRange, Checkpoint, DownloadId, DownloadRecord, DownloadState, DownloadView, Settings,
+        StoreError, Validator,
+    },
+    ports::StateStore,
+};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use serde::{Serialize, de::DeserializeOwned};
+use tokio::sync::oneshot;
+
+type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+/// Schema migrations, applied in order; `PRAGMA user_version` stores how many ran.
+const MIGRATIONS: &[&str] = &["
+    CREATE TABLE downloads (
+        id             INTEGER PRIMARY KEY,
+        sources        TEXT    NOT NULL,
+        headers        TEXT    NOT NULL,
+        directory      TEXT    NOT NULL,
+        file_name      TEXT,
+        state          TEXT    NOT NULL,
+        error          TEXT,
+        size           INTEGER,
+        accepts_ranges INTEGER NOT NULL,
+        etag           TEXT,
+        last_modified  TEXT,
+        downloaded     INTEGER NOT NULL,
+        connections    TEXT,
+        speed_limit    INTEGER,
+        checksum       TEXT,
+        created_at     INTEGER NOT NULL,
+        finished_at    INTEGER
+    );
+    CREATE INDEX downloads_state ON downloads(state);
+    CREATE TABLE segments (
+        download_id INTEGER NOT NULL REFERENCES downloads(id) ON DELETE CASCADE,
+        start       INTEGER NOT NULL,
+        end         INTEGER NOT NULL
+    );
+    CREATE INDEX segments_download ON segments(download_id);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"];
+
+const RECORD_COLUMNS: &str = "id, sources, headers, directory, file_name, state, error, size, \
+    accepts_ranges, etag, last_modified, downloaded, connections, speed_limit, checksum, \
+    created_at, finished_at";
+
+#[derive(Debug, Clone)]
+pub struct SqliteStore {
+    jobs: mpsc::Sender<Job>,
+}
+
+impl SqliteStore {
+    pub fn open(path: &Path) -> Result<Self, StoreError> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(backend)?;
+        }
+        Self::start(Connection::open(path).map_err(backend)?)
+    }
+
+    pub fn in_memory() -> Result<Self, StoreError> {
+        Self::start(Connection::open_in_memory().map_err(backend)?)
+    }
+
+    fn start(mut connection: Connection) -> Result<Self, StoreError> {
+        connection
+            .execute_batch(
+                "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
+            )
+            .map_err(backend)?;
+        migrate(&mut connection).map_err(backend)?;
+        let (jobs, receiver) = mpsc::channel::<Job>();
+        thread::Builder::new()
+            .name("hizir-sqlite".into())
+            .spawn(move || {
+                for job in receiver {
+                    job(&mut connection);
+                }
+            })
+            .map_err(backend)?;
+        Ok(Self { jobs })
+    }
+
+    async fn call<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let (reply, result) = oneshot::channel();
+        self.jobs
+            .send(Box::new(move |connection| {
+                let _ = reply.send(work(connection));
+            }))
+            .map_err(|_| StoreError::Backend("database thread stopped".into()))?;
+        let result = result
+            .await
+            .map_err(|_| StoreError::Backend("database thread stopped".into()))?;
+        result.map_err(|error| {
+            tracing::error!(%error, "sqlite");
+            backend(error)
+        })
+    }
+}
+
+fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
+    let applied: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let applied = usize::try_from(applied).unwrap_or(0);
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(sql)?;
+        transaction.pragma_update(
+            None,
+            "user_version",
+            i64::try_from(index + 1).unwrap_or(i64::MAX),
+        )?;
+        transaction.commit()?;
+    }
+    Ok(())
+}
+
+#[async_trait]
+impl StateStore for SqliteStore {
+    async fn insert(&self, record: &DownloadRecord) -> Result<DownloadId, StoreError> {
+        let record = record.clone();
+        self.call(move |connection| {
+            let transaction = connection.transaction()?;
+            transaction.execute(
+                &format!("INSERT INTO downloads ({RECORD_COLUMNS}) VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"),
+                RecordValues::from(&record).as_params().as_slice(),
+            )?;
+            let id = DownloadId(transaction.last_insert_rowid());
+            write_segments(&transaction, id, &record.remaining)?;
+            transaction.commit()?;
+            Ok(id)
+        })
+        .await
+    }
+
+    async fn update(&self, record: &DownloadRecord) -> Result<(), StoreError> {
+        let record = record.clone();
+        self.call(move |connection| {
+            let transaction = connection.transaction()?;
+            let row = RecordValues::from(&record);
+            let id = record.id.0;
+            let mut values = row.as_params();
+            values.push(&id);
+            transaction.execute(
+                "UPDATE downloads SET sources = ?1, headers = ?2, directory = ?3, file_name = ?4, \
+                 state = ?5, error = ?6, size = ?7, accepts_ranges = ?8, etag = ?9, \
+                 last_modified = ?10, downloaded = ?11, connections = ?12, speed_limit = ?13, \
+                 checksum = ?14, created_at = ?15, finished_at = ?16 WHERE id = ?17",
+                values.as_slice(),
+            )?;
+            write_segments(&transaction, record.id, &record.remaining)?;
+            transaction.commit()
+        })
+        .await
+    }
+
+    async fn checkpoint(&self, batch: &[Checkpoint]) -> Result<(), StoreError> {
+        let batch = batch.to_vec();
+        self.call(move |connection| {
+            let transaction = connection.transaction()?;
+            {
+                let mut update = transaction
+                    .prepare_cached("UPDATE downloads SET downloaded = ?1 WHERE id = ?2")?;
+                for checkpoint in &batch {
+                    update.execute(params![to_sql(checkpoint.downloaded), checkpoint.id.0])?;
+                    write_segments(&transaction, checkpoint.id, &checkpoint.remaining)?;
+                }
+            }
+            transaction.commit()
+        })
+        .await
+    }
+
+    async fn delete(&self, id: DownloadId) -> Result<(), StoreError> {
+        self.call(move |connection| {
+            connection
+                .execute("DELETE FROM downloads WHERE id = ?1", [id.0])
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn load(&self, id: DownloadId) -> Result<Option<DownloadRecord>, StoreError> {
+        self.call(move |connection| {
+            let sql = format!("SELECT {RECORD_COLUMNS} FROM downloads WHERE id = ?1");
+            let Some(mut record) = connection.query_row(&sql, [id.0], read_record).optional()?
+            else {
+                return Ok(None);
+            };
+            record.remaining = read_segments(connection, id)?;
+            Ok(Some(record))
+        })
+        .await
+    }
+
+    async fn load_unfinished(&self) -> Result<Vec<DownloadRecord>, StoreError> {
+        self.call(|connection| {
+            let sql = format!(
+                "SELECT {RECORD_COLUMNS} FROM downloads \
+                 WHERE state NOT IN ('completed', 'cancelled') ORDER BY id"
+            );
+            let mut records: Vec<DownloadRecord> = connection
+                .prepare(&sql)?
+                .query_map([], read_record)?
+                .collect::<rusqlite::Result<_>>()?;
+            for record in &mut records {
+                record.remaining = read_segments(connection, record.id)?;
+            }
+            Ok(records)
+        })
+        .await
+    }
+
+    async fn page_finished(
+        &self,
+        before: Option<DownloadId>,
+        limit: u32,
+    ) -> Result<Vec<DownloadView>, StoreError> {
+        let before = before.map_or(i64::MAX, |id| id.0);
+        self.call(move |connection| {
+            let sql = format!(
+                "SELECT {RECORD_COLUMNS} FROM downloads \
+                 WHERE state IN ('completed', 'cancelled') AND id < ?1 ORDER BY id DESC LIMIT ?2"
+            );
+            connection
+                .prepare_cached(&sql)?
+                .query_map(params![before, limit], |row| {
+                    read_record(row).map(|record| record.view())
+                })?
+                .collect()
+        })
+        .await
+    }
+
+    async fn load_settings(&self) -> Result<Option<Settings>, StoreError> {
+        self.call(|connection| {
+            let value: Option<String> = connection
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'settings'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            // Unknown or broken settings fall back to defaults instead of blocking startup.
+            Ok(value.and_then(|json| serde_json::from_str(&json).ok()))
+        })
+        .await
+    }
+
+    async fn save_settings(&self, settings: &Settings) -> Result<(), StoreError> {
+        let json = serde_json::to_string(settings).map_err(backend)?;
+        self.call(move |connection| {
+            connection
+                .execute(
+                    "INSERT INTO settings (key, value) VALUES ('settings', ?1) \
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [json],
+                )
+                .map(drop)
+        })
+        .await
+    }
+}
+
+fn write_segments(
+    transaction: &Transaction<'_>,
+    id: DownloadId,
+    ranges: &[ByteRange],
+) -> rusqlite::Result<()> {
+    transaction
+        .prepare_cached("DELETE FROM segments WHERE download_id = ?1")?
+        .execute([id.0])?;
+    let mut insert = transaction
+        .prepare_cached("INSERT INTO segments (download_id, start, end) VALUES (?1, ?2, ?3)")?;
+    for range in ranges {
+        insert.execute(params![id.0, to_sql(range.start), to_sql(range.end)])?;
+    }
+    Ok(())
+}
+
+fn read_segments(connection: &Connection, id: DownloadId) -> rusqlite::Result<Vec<ByteRange>> {
+    connection
+        .prepare_cached("SELECT start, end FROM segments WHERE download_id = ?1 ORDER BY start")?
+        .query_map([id.0], |row| {
+            Ok(ByteRange::new(from_sql(row.get(0)?), from_sql(row.get(1)?)))
+        })?
+        .collect()
+}
+
+/// Owned column values; `as_params` lends them as ?1..?16 in `RECORD_COLUMNS` order (no `id`).
+struct RecordValues {
+    sources: String,
+    headers: String,
+    directory: String,
+    file_name: Option<String>,
+    state: &'static str,
+    error: Option<String>,
+    size: Option<i64>,
+    accepts_ranges: bool,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    downloaded: i64,
+    connections: Option<String>,
+    speed_limit: Option<i64>,
+    checksum: Option<String>,
+    created_at: i64,
+    finished_at: Option<i64>,
+}
+
+impl From<&DownloadRecord> for RecordValues {
+    fn from(record: &DownloadRecord) -> Self {
+        Self {
+            sources: json(&record.sources),
+            headers: json(&record.headers),
+            directory: record.directory.to_string_lossy().into_owned(),
+            file_name: record.file_name.clone(),
+            state: state_name(record.state),
+            error: record.error.as_ref().map(json),
+            size: record.size.map(to_sql),
+            accepts_ranges: record.accepts_ranges,
+            etag: record.validator.etag.clone(),
+            last_modified: record.validator.last_modified.clone(),
+            downloaded: to_sql(record.downloaded),
+            connections: record.connections.as_ref().map(json),
+            speed_limit: record.speed_limit.map(to_sql),
+            checksum: record.checksum.as_ref().map(json),
+            created_at: record.created_at,
+            finished_at: record.finished_at,
+        }
+    }
+}
+
+impl RecordValues {
+    fn as_params(&self) -> Vec<&dyn rusqlite::ToSql> {
+        vec![
+            &self.sources,
+            &self.headers,
+            &self.directory,
+            &self.file_name,
+            &self.state,
+            &self.error,
+            &self.size,
+            &self.accepts_ranges,
+            &self.etag,
+            &self.last_modified,
+            &self.downloaded,
+            &self.connections,
+            &self.speed_limit,
+            &self.checksum,
+            &self.created_at,
+            &self.finished_at,
+        ]
+    }
+}
+
+fn read_record(row: &Row<'_>) -> rusqlite::Result<DownloadRecord> {
+    Ok(DownloadRecord {
+        id: DownloadId(row.get(0)?),
+        sources: parse(&row.get::<_, String>(1)?).unwrap_or_default(),
+        headers: parse(&row.get::<_, String>(2)?).unwrap_or_default(),
+        directory: row.get::<_, String>(3)?.into(),
+        file_name: row.get(4)?,
+        state: parse_state(&row.get::<_, String>(5)?),
+        error: row
+            .get::<_, Option<String>>(6)?
+            .and_then(|text| parse(&text)),
+        size: row.get::<_, Option<i64>>(7)?.map(from_sql),
+        accepts_ranges: row.get(8)?,
+        validator: Validator {
+            etag: row.get(9)?,
+            last_modified: row.get(10)?,
+        },
+        downloaded: from_sql(row.get(11)?),
+        remaining: Vec::new(),
+        connections: row
+            .get::<_, Option<String>>(12)?
+            .and_then(|text| parse(&text)),
+        speed_limit: row.get::<_, Option<i64>>(13)?.map(from_sql),
+        checksum: row
+            .get::<_, Option<String>>(14)?
+            .and_then(|text| parse(&text)),
+        created_at: row.get(15)?,
+        finished_at: row.get(16)?,
+    })
+}
+
+const fn state_name(state: DownloadState) -> &'static str {
+    match state {
+        DownloadState::Queued => "queued",
+        DownloadState::Running => "running",
+        DownloadState::Paused => "paused",
+        DownloadState::Completed => "completed",
+        DownloadState::Failed => "failed",
+        DownloadState::Cancelled => "cancelled",
+    }
+}
+
+fn parse_state(text: &str) -> DownloadState {
+    match text {
+        "running" => DownloadState::Running,
+        "paused" => DownloadState::Paused,
+        "completed" => DownloadState::Completed,
+        "failed" => DownloadState::Failed,
+        "cancelled" => DownloadState::Cancelled,
+        _ => DownloadState::Queued,
+    }
+}
+
+fn json<T: Serialize + ?Sized>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+fn parse<T: DeserializeOwned>(text: &str) -> Option<T> {
+    serde_json::from_str(text).ok()
+}
+
+/// SQLite integers are signed; `u64` is stored bit for bit (`UNBOUNDED` becomes -1).
+#[allow(clippy::cast_possible_wrap)]
+const fn to_sql(value: u64) -> i64 {
+    value as i64
+}
+
+#[allow(clippy::cast_sign_loss)]
+const fn from_sql(value: i64) -> u64 {
+    value as u64
+}
+
+fn backend(error: impl std::fmt::Display) -> StoreError {
+    StoreError::Backend(error.to_string())
+}

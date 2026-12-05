@@ -1,0 +1,229 @@
+//! End-to-end scenarios required by the spec, against the local Range server.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{MIB, file_sha256, settings, start};
+use hizir_core::domain::{
+    Checksum, Connections, DownloadState, FailureReason, HashAlgorithm, NewDownload,
+};
+use hizir_testkit::{TestServer, expected_sha256};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn multi_segment_download_matches_source() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 24 * MIB + 123;
+    let id = harness.add(server.url(size, "big.bin", "")).await;
+    let view = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(view.size, Some(size));
+    assert_eq!(view.downloaded, size);
+    assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+    assert!(server.requests() > 4, "expected several range requests");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn server_without_range_support_falls_back_to_one_connection() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 5 * MIB;
+    let id = harness
+        .add(server.url(size, "plain.bin", "norange=1"))
+        .await;
+    let view = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+    assert_eq!(server.requests(), 2, "one probe plus one full download");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_length_streams_to_the_end() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 3 * MIB + 7;
+    let id = harness
+        .add(server.url(size, "chunked.bin", "nolength=1"))
+        .await;
+    let view = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(view.size, Some(size));
+    assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropped_connections_and_throttling_are_retried() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 8 * MIB;
+    let id = harness
+        .add(server.url(size, "flaky.bin", "drop_after=300000&drops=4&throttle=2"))
+        .await;
+    let view = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pause_and_resume_in_process() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 6 * MIB;
+    let id = harness
+        .add(server.url(size, "pause.bin", "rate=1000000"))
+        .await;
+    harness.wait_for_progress(id, MIB).await;
+    harness.engine.pause(id).await.unwrap();
+    let paused = harness.wait_for(id, DownloadState::Paused).await;
+    assert!(paused.downloaded > 0 && paused.downloaded < size);
+    harness.engine.resume(id).await.unwrap();
+    let view = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn source_change_is_detected_and_restart_downloads_new_content() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 6 * MIB;
+    let id = harness
+        .add(server.url(size, "changing.bin", "rate=1000000"))
+        .await;
+    harness.wait_for_progress(id, MIB).await;
+    harness.engine.pause(id).await.unwrap();
+    harness.wait_for(id, DownloadState::Paused).await;
+    server.change_content();
+    harness.engine.resume(id).await.unwrap();
+    let failed = harness.wait_for_failure(id).await;
+    assert_eq!(failed.error, Some(FailureReason::SourceChanged));
+    harness.engine.restart(id).await.unwrap();
+    let view = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(file_sha256(&view), expected_sha256(size, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn per_download_speed_limit_is_respected() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 3 * MIB;
+    let started = Instant::now();
+    let id = harness
+        .add_new(NewDownload {
+            sources: vec![server.url(size, "limited.bin", "")],
+            speed_limit: Some(MIB),
+            ..NewDownload::default()
+        })
+        .await;
+    harness.wait_for(id, DownloadState::Completed).await;
+    let elapsed = started.elapsed();
+    // 3 MiB at 1 MiB/s, minus the small initial burst, plus probe and setup.
+    assert!(
+        elapsed >= Duration::from_millis(2600),
+        "too fast: {elapsed:?}"
+    );
+    assert!(
+        elapsed <= Duration::from_millis(4500),
+        "too slow: {elapsed:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn checksum_is_verified_while_streaming() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 10 * MIB;
+    let good = harness
+        .add_new(NewDownload {
+            sources: vec![server.url(size, "good.bin", "")],
+            checksum: Some(Checksum {
+                algorithm: HashAlgorithm::Sha256,
+                expected: expected_sha256(size, 0),
+            }),
+            connections: Some(Connections::Adaptive),
+            ..NewDownload::default()
+        })
+        .await;
+    harness.wait_for(good, DownloadState::Completed).await;
+    let bad = harness
+        .add_new(NewDownload {
+            sources: vec![server.url(MIB, "bad.bin", "")],
+            checksum: Some(Checksum {
+                algorithm: HashAlgorithm::Md5,
+                expected: "00".repeat(16),
+            }),
+            ..NewDownload::default()
+        })
+        .await;
+    let failed = harness.wait_for_failure(bad).await;
+    assert_eq!(failed.error, Some(FailureReason::ChecksumMismatch));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mirrors_with_different_content_are_ignored() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 8 * MIB;
+    let id = harness
+        .add_new(NewDownload {
+            sources: vec![
+                server.url(size, "m.bin", ""),
+                server.url(size, "m.bin", "mirror=1"),
+                server.url(size + 1, "m.bin", ""),
+            ],
+            ..NewDownload::default()
+        })
+        .await;
+    let view = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+}

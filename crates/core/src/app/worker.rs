@@ -121,10 +121,16 @@ async fn fetch_slot(
     slot: &Arc<Slot>,
     source: usize,
 ) -> Result<(), SlotError> {
-    let start = slot.fetched.load(Ordering::Acquire);
+    let mut start = slot.fetched.load(Ordering::Acquire);
     let end = slot.end();
     if start >= end {
         return Ok(());
+    }
+    if !context.ranged && start > 0 {
+        // Without range support a retry can only start over; rewriting identical bytes is
+        // harmless and the writer does not count them twice.
+        start = 0;
+        slot.fetched.store(0, Ordering::Release);
     }
     let request = &context.sources[source];
     let host = request.url.host_str().unwrap_or_default().to_owned();

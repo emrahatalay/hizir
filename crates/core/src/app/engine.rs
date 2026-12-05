@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicU16, Ordering},
+        atomic::{AtomicU16, AtomicU64, Ordering},
     },
 };
 
@@ -577,6 +577,7 @@ impl Inner {
         };
         let shared = Arc::new(TaskShared {
             desired: AtomicU16::new(desired),
+            downloaded: Arc::new(AtomicU64::new(entry.record.downloaded)),
             ..TaskShared::default()
         });
         let cancel = CancellationToken::new();

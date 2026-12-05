@@ -17,6 +17,6 @@ pub use download::{
 pub use error::{EngineError, FailureReason, FetchError, StorageError, StoreError};
 pub use events::{LifecycleEvent, ProgressPatch};
 pub use range::{ByteRange, UNBOUNDED};
-pub use settings::{Language, MINUTES_PER_DAY, QueueWindow, Settings};
+pub use settings::{Language, MINUTES_PER_DAY, QueueWindow, Settings, Theme};
 pub use source::{Header, RemoteMeta, SourceRequest, Validator};
 pub use state::{DownloadEvent, DownloadState, InvalidTransition};

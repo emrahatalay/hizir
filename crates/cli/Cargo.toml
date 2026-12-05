@@ -12,6 +12,11 @@ name = "hizir"
 path = "src/main.rs"
 
 [dependencies]
+hizir-core = { version = "0.1.0", path = "../core" }
+hizir-infra = { version = "0.1.0", path = "../infra" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "signal"] }
+url = "2.5.9"
 
 [lints]
 workspace = true
+

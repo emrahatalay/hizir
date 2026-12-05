@@ -104,10 +104,9 @@ impl SegmentTable {
         Some(slot)
     }
 
-    /// Releases a part. Data that never reached the writer is fetched again by the next owner.
+    /// Releases a part. Workers hand every fetched byte to the writer before releasing, so the
+    /// next owner continues from `fetched`; bytes still queued for the writer are not refetched.
     pub fn release(&self, slot: &Arc<Slot>) {
-        slot.fetched
-            .store(slot.written.load(Ordering::Acquire), Ordering::Release);
         let mut entries = self.lock();
         if let Some(entry) = entries
             .iter_mut()
@@ -180,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn released_unfinished_slot_is_claimed_again_from_written_offset() {
+    fn released_unfinished_slot_is_claimed_again_from_fetched_offset() {
         let table = SegmentTable::new([ByteRange::new(0, 4 * MIB)], MIB);
         let slot = table.claim().unwrap();
         slot.written.store(MIB, Ordering::Release);
@@ -188,7 +187,7 @@ mod tests {
         table.release(&slot);
         let again = table.claim().unwrap();
         assert!(Arc::ptr_eq(&slot, &again));
-        assert_eq!(again.pending(), ByteRange::new(MIB, 4 * MIB));
+        assert_eq!(again.pending(), ByteRange::new(2 * MIB, 4 * MIB));
     }
 
     #[test]
