@@ -53,8 +53,10 @@ macOS, Apple Silicon, release build, `phys_footprint` (see README for the method
 | Window open, 6 downloads listed | 39 MB | GPU 35 MB, WebContent 71 MB, Networking 6 MB |
 
 Both are inside the spec targets (≤20 MB background, ≤80 MB with the window). Closing the
-window destroys the WebView; the background figure was taken from a `--hidden` start, so the
-"window closed after being open" case has not been measured separately yet.
+window destroys the WebView, and all WebKit helper processes (GPU, WebContent, Networking,
+AutoFill, ThemeWidget) exit with it (checked in Activity Monitor, 2026-12-05). The background
+figure comes from a `--hidden` start; the app process footprint after closing a window that
+was open has not been measured separately.
 
 ## Reproduce
 

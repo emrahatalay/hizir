@@ -28,7 +28,8 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Yazma tamponları indirme başına sabit boyutlu havuzdan (128 KiB) | Her flush'ta yeni blok ayırmak belleği parçalıyordu; 16 bağlantıda 38 → 30 MB, hız aynı. `malloc_zone_pressure_relief` denendi, etkisiz. |
 | SQLite ayrı thread, WAL + `synchronous=NORMAL`, `user_version` migrasyonları | Async runtime bloklanmaz, basit ve sağlam. |
 | `QueueWindow` camelCase | Diğer ayar alanlarıyla tutarlı TS tipleri. |
-| Pencere kapatılınca yok edilir, `--hidden` ile yalnızca tepsi | Bellek hedefi (arka planda ≤20 MB, ölçülen 16 MB). |
+| Pencere kapatılınca yok edilir, `--hidden` ile yalnızca tepsi | Bellek hedefi (arka planda ≤20 MB, ölçülen 16 MB). Kapatınca tüm WebKit süreçlerinin çıktığı doğrulandı. |
+| Listede `will-change` yok, ilerleme çubuğunda geçiş animasyonu yok | Her satır ayrı katman + 250 ms'de bir 200 ms animasyon GPU sürecini sürekli meşgul ediyordu. |
 | Tarayıcı köprüsü: native host + 127.0.0.1 TCP + `ipc.json` token (0600) | Platformdan bağımsız, eklenti dışı süreçler ve DNS rebinding istek ekleyemez. |
 | Native host lib + bin, protokol orada | Masaüstü uygulaması aynı tipleri kullanır, ayrı protokol crate'i gerekmez. |
 | Eklenti kimliği manifestteki `key` ile sabit (`njkdkdnhfapbopeapdcakklgdbpcdnfn`) | Host manifestinin `allowed_origins` listesi önceden yazılabilir. Mağaza kimlikleri `install.rs`'e eklenmeli. |
