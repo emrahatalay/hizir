@@ -89,7 +89,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 26px;
+    height: var(--control-height-sm);
     padding: 0 var(--space-2) 0 var(--space-4);
     border: 0;
     border-radius: var(--radius-sm);

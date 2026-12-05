@@ -121,7 +121,7 @@
   .status {
     margin: 0;
     color: var(--color-text-subtle);
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
   .status.error {
     color: var(--color-danger);

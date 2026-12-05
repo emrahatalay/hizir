@@ -149,7 +149,7 @@
     }
   }
   .tool span {
-    max-width: 84px;
+    max-width: 104px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -173,7 +173,7 @@
     align-items: center;
     gap: var(--space-1);
     width: 200px;
-    height: 30px;
+    height: var(--control-height);
     padding: 0 var(--space-2);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-md);
@@ -189,9 +189,15 @@
     color: var(--color-text);
     font: inherit;
     font-size: var(--text-sm);
+    appearance: none;
+  }
+  /* The box shows the focus, not the field inside it (no ring within a ring). */
+  .search input:focus-visible {
+    box-shadow: none;
   }
   .search:focus-within {
     border-color: var(--color-accent);
+    box-shadow: var(--focus-ring);
   }
   .views {
     display: flex;
@@ -203,8 +209,8 @@
   .views button {
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 28px;
+    width: 32px;
+    height: var(--control-height-sm);
     border: 0;
     background: none;
     color: var(--color-text-muted);

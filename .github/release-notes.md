@@ -8,6 +8,9 @@
 | Linux (x64) | `hizir-*-linux-x64.AppImage`, `.deb` or `.rpm` |
 | Browser extension | `hizir-extension-*.zip` (Chrome, Edge, Brave, Firefox, Zen) |
 
+Download only the file for your platform. The `.app.tar.gz`, `.sig` and `latest.json` files are
+for automatic updates; the app fetches them itself.
+
 **Automatic updates:** from 0.1.2 on, Hızır updates itself (Settings → Updates). It installs a
 new version while nothing is downloading and the window is closed. On Linux only the AppImage
 updates itself; `.deb` and `.rpm` users install new versions by hand. Coming from 0.1.1 or

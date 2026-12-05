@@ -28,7 +28,7 @@
     background: var(--color-surface-hover);
   }
   button {
-    height: 26px;
+    height: var(--control-height-sm);
     padding: 0 var(--space-3);
     border: none;
     border-radius: var(--radius-sm);

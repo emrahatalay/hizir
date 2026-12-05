@@ -247,7 +247,7 @@
     grid-template-columns: auto minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
     align-items: center;
     gap: var(--space-2);
-    height: 28px;
+    height: 32px;
     padding: 0 var(--space-2);
     cursor: pointer;
   }

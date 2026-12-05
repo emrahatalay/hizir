@@ -14,7 +14,7 @@
 
 <style>
   .select {
-    height: 32px;
+    height: var(--control-height);
     padding: 0 var(--space-6) 0 var(--space-3);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);

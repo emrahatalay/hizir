@@ -28,7 +28,7 @@
   } from "../stores/downloads.svelte";
   import { categories } from "../stores/categories.svelte";
 
-  const ROW_HEIGHT = 30;
+  const ROW_HEIGHT = 34;
   const OVERSCAN = 10;
 
   let scrollTop = $state(0);
@@ -267,7 +267,7 @@
   .header {
     display: grid;
     flex: none;
-    height: 30px;
+    height: 34px;
     border-bottom: 1px solid var(--color-border);
     background: var(--color-surface);
     user-select: none;
@@ -330,7 +330,7 @@
   }
   .tr {
     display: grid;
-    height: 30px;
+    height: 34px;
     border-bottom: 1px solid var(--color-border);
     cursor: default;
   }

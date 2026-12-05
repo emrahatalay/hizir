@@ -6,7 +6,7 @@
   import { t } from "../i18n/index.svelte";
   import { aggregate, downloads } from "../stores/downloads.svelte";
 
-  const ROW_HEIGHT = 60;
+  const ROW_HEIGHT = 64;
   const OVERSCAN = 6;
 
   let scrollTop = $state(0);

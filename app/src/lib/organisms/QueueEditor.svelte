@@ -119,7 +119,7 @@
   }
   .days button {
     flex: 1;
-    height: 30px;
+    height: var(--control-height);
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-sm);
     background: none;
