@@ -187,6 +187,28 @@ pub async fn grab_site(
     Ok(count)
 }
 
+/// Whether the app starts (in the tray) when the user logs in.
+#[tauri::command]
+pub fn get_autostart(app: AppHandle) -> Result<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    }
+    .map_err(|error| error.to_string())?;
+    launcher.is_enabled().map_err(|error| error.to_string())
+}
+
 /// How much of the hourly quota is used.
 #[tauri::command]
 pub fn download_quota(state: State<'_, AppState>) -> QuotaStatus {

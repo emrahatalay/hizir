@@ -60,6 +60,8 @@ export const api = {
   details: (id: DownloadId) => invoke<DownloadDetails | null>("download_details", { id }),
   quota: () => invoke<QuotaStatus>("download_quota"),
   grabSite: (options: GrabOptions) => invoke<number>("grab_site", { options }),
+  getAutostart: () => invoke<boolean>("get_autostart"),
+  setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   getAfterDone: (id: DownloadId) => invoke<AfterDone>("get_after_done", { id }),
   setAfterDone: (ids: DownloadId[], actions: AfterDone) =>
     invoke<void>("set_after_done", { ids, actions }),

@@ -68,6 +68,24 @@
     return () => clearTimeout(timer);
   });
 
+  // Login item state lives in the operating system, not in the saved settings.
+  let autostart = $state(false);
+  let autostartError = $state("");
+  void api
+    .getAutostart()
+    .then((enabled) => (autostart = enabled))
+    .catch(() => undefined);
+
+  async function changeAutostart(enabled: boolean): Promise<void> {
+    autostartError = "";
+    try {
+      autostart = await api.setAutostart(enabled);
+    } catch (error) {
+      autostart = !enabled;
+      autostartError = String(error);
+    }
+  }
+
   async function chooseScanner(): Promise<void> {
     draft.virusScan.program = (await api.pickFile()) ?? draft.virusScan.program;
   }
@@ -115,6 +133,12 @@
         <Button icon="folder" label={t("add.choose")} onclick={chooseFolder} />
       </div>
     </FormField>
+    <Toggle
+      checked={autostart}
+      label={t("settings.autostart")}
+      onchange={(enabled) => void changeAutostart(enabled)}
+    />
+    {#if autostartError}<p class="error">{autostartError}</p>{/if}
     <Toggle bind:checked={draft.categorize} label={t("settings.categorize")} />
     <FormField label={t("settings.speedLimit")}>
       <Input type="number" min="0" bind:value={limitKb} />
@@ -229,6 +253,11 @@
   .note {
     margin: 0;
     color: var(--color-text-subtle);
+    font-size: 12px;
+  }
+  .error {
+    margin: 0;
+    color: var(--color-danger);
     font-size: 12px;
   }
 </style>

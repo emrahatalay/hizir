@@ -91,6 +91,8 @@ const finished = [
   view(1, "song.flac", "completed", 42 * MIB, 42 * MIB),
 ];
 
+let autostart = false;
+
 mockIPC(
   (cmd, args) => {
     switch (cmd) {
@@ -105,6 +107,11 @@ mockIPC(
         return settings;
       case "resize_window":
         return null;
+      case "get_autostart":
+        return autostart;
+      case "set_autostart":
+        autostart = (args as { enabled: boolean }).enabled;
+        return autostart;
       case "grab_site":
         return new Promise((resolve) => setTimeout(() => resolve(7), 1200));
       case "download_quota":

@@ -70,6 +70,7 @@ export const tr: Record<MessageKey, string> = {
   "settings.language": "Dil",
   "settings.language.system": "Sistem",
   "settings.downloadDir": "İndirme klasörü",
+  "settings.autostart": "Oturum açılınca Hızır'ı başlat (tepside)",
   "settings.categorize": "Dosyaları türüne göre klasörlere ayır",
   "settings.connections": "Bağlantılar",
   "settings.connections.adaptive": "Uyarlanabilir (önerilen)",

@@ -10,10 +10,6 @@ license = "MIT"
 publish = false
 authors = ["Emrah Atalay"]
 repository = "https://github.com/emrahatalay/hizir"
-homepage = "https://github.com/emrahatalay/hizir"
-description = "Fast, open source, cross-platform download manager (IDM alternative) built with Rust and Tauri"
-keywords = ["download-manager", "downloader", "accelerator", "tauri", "idm"]
-categories = ["network-programming", "command-line-utilities"]
 
 [workspace.lints.rust]
 # `deny` rather than `forbid`: the one justified exception (macOS App Nap) opts out locally.

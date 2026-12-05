@@ -46,6 +46,11 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_drag::init())
+        // Login item: starts in the tray only, like a manual `--hidden` start.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .setup(|app| {
             let state = composition::build(app.handle())?;
             ipc::serve(app.handle(), state.engine.clone(), state.media.clone());
@@ -81,6 +86,8 @@ fn main() {
             commands::download_details,
             commands::download_quota,
             commands::grab_site,
+            commands::get_autostart,
+            commands::set_autostart,
             commands::set_queue,
             commands::get_links,
             commands::accept_links,
@@ -96,7 +103,11 @@ fn main() {
             std::process::exit(1);
         }
     };
-    app.run(|handle, event| match event {
+    app.run(on_event);
+}
+
+fn on_event(handle: &tauri::AppHandle, event: RunEvent) {
+    match event {
         // Closing the last window keeps the engine and tray alive; only "Quit" exits.
         RunEvent::ExitRequested {
             code: None, api, ..
@@ -137,5 +148,5 @@ fn main() {
         RunEvent::Reopen { .. } => window::show_main(handle),
         RunEvent::Exit => ipc::shutdown(),
         _ => {}
-    });
+    }
 }

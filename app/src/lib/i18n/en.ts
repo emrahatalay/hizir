@@ -68,6 +68,7 @@ export const en = {
   "settings.language": "Language",
   "settings.language.system": "System",
   "settings.downloadDir": "Download folder",
+  "settings.autostart": "Start Hızır at login (in the tray)",
   "settings.categorize": "Sort files into folders by type",
   "settings.connections": "Connections",
   "settings.connections.adaptive": "Adaptive (recommended)",
