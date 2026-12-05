@@ -48,6 +48,7 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | `TauriSink::is_active` herhangi bir pencere açıkken | İlerleme penceresi ana pencere kapalıyken de canlı veri almalı. |
 | İlerleme penceresi: Windows 11 tarzı hız grafiği (x = ilerleme, y = hız) + sıkıştırılmış mod; seçim `localStorage`'da, pencere `resize_window` ile boyutlanır | Kopyalama penceresindeki gibi hızın değişimi bir bakışta görülür; küçük modda yalnızca ad, yüzde, hız ve çubuk. Grafik pencere açıldığı andan itibaren çizilir (geçmiş saklanmaz). |
 | Koyu tema nötr gri (VS Code: `#1e1e1e`, `#252526`, `#3c3c3c`, metin `#cccccc`) | Kullanıcı mavi tonlu koyu temayı istemedi. |
+| Ana renk indigo: açıkta `#4F46E5`, koyuda `#818CF8` (simge, eklenti düğmeleri, sürükleme simgesi dahil) | Turkuaz yerine daha kurumsal, açık kaynak araçlarına uygun ton; kullanıcı üç seçenek arasından seçti (2026-12-05). Zemin griler nötr kaldı. |
 | İlerleme ayrıntısı `Engine::details` ile çekilir (500 ms), olay akışına girmez | Bağlantı/segment görünümü yalnızca açık ilerleme penceresi için gerekli; tick ve IPC yükü artmaz. |
 | "Bitince" eylemleri ve indirme başına hız sınırı yalnızca bellekte (`AfterDoneTable`) | IDM gibi bu çalışmaya özel; medya parçalarında (`.partN`) çalışmaz. |
 | Kuyruklar `Settings.queues`, ana kuyruk id 0 (eski `max_concurrent`/`queue_window`); indirmede `queue` sütunu (migrasyon 4) | Eski ayarlar bozulmadan çok kuyruğa geçildi; zamanlayıcı her kuyruğu kendi penceresi ve slotuyla ayrı değerlendirir. |

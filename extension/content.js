@@ -36,9 +36,9 @@
       .wrap[hidden], .panel[hidden] { display: none; }
       button { font: inherit; cursor: pointer; }
       .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0;
-        border-radius: 999px; background: rgba(15, 118, 110, 0.92); color: #fff;
+        border-radius: 999px; background: rgba(79, 70, 229, 0.94); color: #fff;
         box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); font-weight: 600; }
-      .btn:hover { background: rgb(13, 148, 136); }
+      .btn:hover { background: rgb(67, 56, 202); }
       .btn svg { width: 15px; height: 15px; }
       .panel { min-width: 260px; max-width: 360px; max-height: 360px; overflow: auto;
         padding: 6px; border-radius: 10px; background: #fff; color: #18181b;
@@ -47,17 +47,19 @@
         text-overflow: ellipsis; border-bottom: 1px solid rgba(0, 0, 0, 0.08); margin-bottom: 4px; }
       .row { display: flex; width: 100%; align-items: baseline; gap: 8px; padding: 7px 8px;
         border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; }
-      .row:hover:not(:disabled) { background: rgba(13, 148, 136, 0.12); }
+      .row:hover:not(:disabled) { background: rgba(79, 70, 229, 0.12); }
       .row:disabled { opacity: 0.5; cursor: default; }
       .label { flex: 1; font-weight: 500; }
       .meta { color: #71717a; font-size: 12px; white-space: nowrap; }
       .note { padding: 7px 8px; color: #71717a; }
       .error { color: #dc2626; }
-      .ok { color: #0f766e; }
+      .ok { color: #4338ca; }
       @media (prefers-color-scheme: dark) {
         .panel { background: #252526; color: #cccccc; border: 1px solid #3c3c3c; }
         .title { border-color: rgba(255, 255, 255, 0.1); }
         .meta, .note { color: #9d9d9d; }
+        .row:hover:not(:disabled) { background: rgba(129, 140, 248, 0.15); }
+        .ok { color: #a5b4fc; }
       }
     </style>
     <div class="wrap" hidden>

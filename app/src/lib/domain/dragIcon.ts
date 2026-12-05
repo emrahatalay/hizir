@@ -23,7 +23,7 @@ export function dragIcon(count: number): string {
   context.fill();
   context.stroke();
   if (count > 1) {
-    context.fillStyle = "#14b8a6";
+    context.fillStyle = "#4f46e5";
     context.beginPath();
     context.arc(48, 48, 14, 0, Math.PI * 2);
     context.fill();

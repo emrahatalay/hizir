@@ -9,7 +9,7 @@ Built with Rust, Tauri 2 and Svelte 5.
 
 [![CI](https://github.com/emrahatalay/hizir/actions/workflows/ci.yml/badge.svg)](https://github.com/emrahatalay/hizir/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/emrahatalay/hizir)](https://github.com/emrahatalay/hizir/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-teal.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4F46E5.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?logo=rust)
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri)

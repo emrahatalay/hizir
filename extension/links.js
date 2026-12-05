@@ -59,10 +59,10 @@
   root.innerHTML = `
     <style>
       button { position: fixed; display: inline-flex; align-items: center; gap: 6px;
-        padding: 5px 11px; border: 0; border-radius: 999px; background: rgba(15, 118, 110, 0.94);
+        padding: 5px 11px; border: 0; border-radius: 999px; background: rgba(79, 70, 229, 0.94);
         color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); cursor: pointer;
         font: 600 12.5px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      button:hover { background: rgb(13, 148, 136); }
+      button:hover { background: rgb(67, 56, 202); }
       button[hidden] { display: none; }
       svg { width: 14px; height: 14px; }
     </style>
