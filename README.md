@@ -8,6 +8,7 @@
 Built with Rust, Tauri 2 and Svelte 5.
 
 [![CI](https://github.com/emrahatalay/hizir/actions/workflows/ci.yml/badge.svg)](https://github.com/emrahatalay/hizir/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/emrahatalay/hizir)](https://github.com/emrahatalay/hizir/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-teal.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?logo=rust)
@@ -66,9 +67,24 @@ written straight to its place in the file.
   <img src="docs/screenshots/links.png" alt="Link picker: download all links from a web page" width="440">
 </p>
 
-## Installation
+## Download
 
-There are no prebuilt releases yet; build from source:
+Get the latest installers from **[Releases](https://github.com/emrahatalay/hizir/releases/latest)**:
+
+| Platform | File |
+|---|---|
+| Windows 10/11 (x64) | `hizir-<version>-windows-x64-setup.exe` or `.msi` |
+| macOS Apple Silicon | `hizir-<version>-macos-arm64.dmg` |
+| macOS Intel | `hizir-<version>-macos-x64.dmg` |
+| Linux (x64) | `.AppImage`, `.deb` or `.rpm` |
+| Browser extension | `hizir-extension-<version>.zip` |
+
+The builds are not code-signed yet. On macOS, if the app is reported as damaged, run
+`xattr -dr com.apple.quarantine /Applications/Hızır.app`. On Windows, choose
+*More info → Run anyway* in SmartScreen. Turn on **Start Hızır at login** in Settings to keep
+it running in the tray.
+
+## Build from source
 
 ```bash
 git clone https://github.com/emrahatalay/hizir.git

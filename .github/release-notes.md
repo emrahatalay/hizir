@@ -1,0 +1,18 @@
+## Download
+
+| Platform | File |
+|---|---|
+| Windows (x64) | `hizir-*-windows-x64-setup.exe` (or `.msi`) |
+| macOS Apple Silicon (M1–M4) | `hizir-*-macos-arm64.dmg` |
+| macOS Intel | `hizir-*-macos-x64.dmg` |
+| Linux (x64) | `hizir-*-linux-x64.AppImage`, `.deb` or `.rpm` |
+| Browser extension | `hizir-extension-*.zip` (Chrome, Edge, Brave, Firefox, Zen) |
+
+**The builds are not code-signed yet.**
+
+- **macOS:** if the system says the app is damaged or from an unidentified developer, move it to
+  Applications and run `xattr -dr com.apple.quarantine /Applications/Hızır.app`, or right-click → Open.
+- **Windows:** SmartScreen may warn; choose *More info → Run anyway*.
+
+Video downloads need `yt-dlp` and `ffmpeg` installed on your system. See the
+[README](https://github.com/emrahatalay/hizir#installation) for the browser extension setup.

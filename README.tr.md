@@ -13,6 +13,16 @@ tarayıcı eklentisiyle indirmeleri yakalar.
 - **Arayüz:** Tauri 2 + Svelte 5. Açık/koyu tema, Türkçe/İngilizce.
 - **Durum:** SQLite (WAL). Toplu kontrol noktaları sayesinde çökme sonrası veri kaybı olmaz.
 
+## İndir
+
+Kurulum dosyaları **[Releases](https://github.com/emrahatalay/hizir/releases/latest)** sayfasında:
+Windows (`-windows-x64-setup.exe` / `.msi`), macOS Apple Silicon (`-macos-arm64.dmg`), macOS Intel
+(`-macos-x64.dmg`), Linux (`.AppImage`, `.deb`, `.rpm`) ve tarayıcı eklentisi (`hizir-extension-*.zip`).
+Paketler henüz imzalı değil: macOS "hasarlı" derse
+`xattr -dr com.apple.quarantine /Applications/Hızır.app`, Windows SmartScreen'de
+*Ek bilgi → Yine de çalıştır*. Ayarlar'daki **Oturum açılınca Hızır'ı başlat** seçeneğiyle uygulama
+açılışta tepside başlar.
+
 ## Kurulum (geliştirme)
 
 Gerekenler: Rust 1.90+, [Bun](https://bun.sh), platformun Tauri ön koşulları
