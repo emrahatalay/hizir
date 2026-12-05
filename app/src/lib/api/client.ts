@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import type { DownloadDetails } from "./bindings/DownloadDetails";
 import type { DownloadId } from "./bindings/DownloadId";
 import type { DownloadPreview } from "./bindings/DownloadPreview";
 import type { DownloadView } from "./bindings/DownloadView";
@@ -11,6 +12,14 @@ import type { LifecycleEvent } from "./bindings/LifecycleEvent";
 import type { NewDownload } from "./bindings/NewDownload";
 import type { ProgressPatch } from "./bindings/ProgressPatch";
 import type { Settings } from "./bindings/Settings";
+
+/** Actions run when one download completes (see `after.rs`). */
+export type AfterDone = {
+  openFile: boolean;
+  revealFile: boolean;
+  playSound: boolean;
+  powerOff: boolean;
+};
 
 export const api = {
   snapshot: () => invoke<DownloadView[]>("snapshot"),
@@ -33,6 +42,10 @@ export const api = {
   dismissOffer: (id: number) => invoke<void>("dismiss_offer", { id }),
   showProgress: (id: DownloadId) => invoke<void>("show_progress", { id }),
   closeWindow: () => invoke<void>("close_window"),
+  details: (id: DownloadId) => invoke<DownloadDetails | null>("download_details", { id }),
+  getAfterDone: (id: DownloadId) => invoke<AfterDone>("get_after_done", { id }),
+  setAfterDone: (ids: DownloadId[], actions: AfterDone) =>
+    invoke<void>("set_after_done", { ids, actions }),
   resizeWindow: (width: number, height: number) => invoke<void>("resize_window", { width, height }),
 
   readClipboard: () => readText().catch(() => ""),

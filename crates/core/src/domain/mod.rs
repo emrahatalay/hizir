@@ -1,6 +1,7 @@
 //! Pure domain models: no I/O, only data and rules.
 
 mod category;
+mod details;
 mod download;
 mod error;
 mod events;
@@ -11,6 +12,7 @@ mod source;
 mod state;
 
 pub use category::Category;
+pub use details::{ConnectionState, ConnectionView, DownloadDetails, Phase, SegmentView};
 pub use download::{
     Checkpoint, Checksum, Connections, DownloadGroup, DownloadId, DownloadPreview, DownloadRecord,
     DownloadView, HashAlgorithm, NewDownload,

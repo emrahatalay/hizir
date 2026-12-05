@@ -10,7 +10,7 @@ use hizir_core::{
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::{i18n, power, system};
+use crate::{after::AfterDoneTable, i18n, power, system};
 
 pub const PROGRESS_EVENT: &str = "progress";
 pub const LIFECYCLE_EVENT: &str = "lifecycle";
@@ -19,6 +19,7 @@ pub struct TauriSink {
     app: AppHandle,
     engine: OnceLock<Engine>,
     system_language: Language,
+    pub after_done: AfterDoneTable,
 }
 
 impl std::fmt::Debug for TauriSink {
@@ -28,11 +29,12 @@ impl std::fmt::Debug for TauriSink {
 }
 
 impl TauriSink {
-    pub const fn new(app: AppHandle, system_language: Language) -> Self {
+    pub fn new(app: AppHandle, system_language: Language) -> Self {
         Self {
             app,
             engine: OnceLock::new(),
             system_language,
+            after_done: AfterDoneTable::default(),
         }
     }
 
@@ -60,6 +62,16 @@ impl TauriSink {
     /// A media job's tracks could not be combined.
     pub fn notify_merge_failed(&self, output_name: &str) {
         self.notify(i18n::strings(self.language()).merge_failed, output_name);
+    }
+
+    fn power_off_now(&self) {
+        let Some(engine) = self.engine.get().cloned() else {
+            return;
+        };
+        tauri::async_runtime::spawn(async move {
+            engine.shutdown().await;
+            system::power_off();
+        });
     }
 
     fn on_queue_finished(&self) {
@@ -102,7 +114,12 @@ impl EventSink for TauriSink {
                 match view.state {
                     // The tracks of a media download are announced once, as the combined file.
                     DownloadState::Completed if is_media_part(name) => {}
-                    DownloadState::Completed => self.notify(strings.completed, name),
+                    DownloadState::Completed => {
+                        self.notify(strings.completed, name);
+                        if self.after_done.run(&self.app, view) {
+                            self.power_off_now();
+                        }
+                    }
                     DownloadState::Failed => self.notify(strings.failed, name),
                     _ => {}
                 }
@@ -114,7 +131,7 @@ impl EventSink for TauriSink {
                 }) || view.state == DownloadState::Running;
                 power::set_busy(&self.app, busy);
             }
-            LifecycleEvent::Removed(_) => {}
+            LifecycleEvent::Removed(id) => self.after_done.forget(*id),
             LifecycleEvent::QueueFinished => {
                 power::set_busy(&self.app, false);
                 self.on_queue_finished();

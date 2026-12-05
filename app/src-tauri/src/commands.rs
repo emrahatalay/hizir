@@ -4,11 +4,11 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use hizir_core::domain::{
-    DownloadId, DownloadPreview, DownloadView, EngineError, NewDownload, Settings,
+    DownloadDetails, DownloadId, DownloadPreview, DownloadView, EngineError, NewDownload, Settings,
 };
 use tauri::{AppHandle, State, WebviewWindow};
 
-use crate::{AppState, flow, window};
+use crate::{AppState, after::AfterDone, flow, window};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -93,6 +93,23 @@ pub fn dismiss_offer(window: WebviewWindow, state: State<'_, AppState>, id: u64)
 #[tauri::command]
 pub fn show_progress(app: AppHandle, id: DownloadId) {
     window::open_progress(&app, id);
+}
+
+/// Live connection and segment view for the progress window.
+#[tauri::command]
+pub fn download_details(state: State<'_, AppState>, id: DownloadId) -> Option<DownloadDetails> {
+    state.engine.details(id)
+}
+
+#[tauri::command]
+pub fn get_after_done(state: State<'_, AppState>, id: DownloadId) -> AfterDone {
+    state.sink.after_done.get(id)
+}
+
+/// Same choice for every id (the parts of a media download share one window).
+#[tauri::command]
+pub fn set_after_done(state: State<'_, AppState>, ids: Vec<DownloadId>, actions: AfterDone) {
+    state.sink.after_done.set(&ids, actions);
 }
 
 /// Closes the window that calls it (information and progress dialogs).

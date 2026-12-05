@@ -4,7 +4,7 @@ use std::{
     future::poll_fn,
     sync::{
         Arc,
-        atomic::{AtomicU16, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU64, Ordering},
     },
 };
 
@@ -19,7 +19,9 @@ use super::{
     writer::WriteCommand,
 };
 use crate::{
-    domain::{ByteRange, FetchError, SourceRequest, UNBOUNDED, Validator},
+    domain::{
+        ByteRange, ConnectionState, ConnectionView, FetchError, SourceRequest, UNBOUNDED, Validator,
+    },
     ports::{ByteStream, Fetcher, RateLimiter},
 };
 
@@ -44,6 +46,62 @@ pub(crate) struct WorkerContext {
     pub active: Arc<AtomicU16>,
 }
 
+/// What one connection is doing, read by the progress window. Written only by its worker.
+#[derive(Debug)]
+pub(crate) struct ConnectionStatus {
+    number: u32,
+    state: AtomicU8,
+    attempt: AtomicU8,
+    received: AtomicU64,
+    alive: AtomicBool,
+}
+
+impl ConnectionStatus {
+    pub(crate) fn new(number: u32) -> Self {
+        Self {
+            number,
+            state: AtomicU8::new(STATE_CONNECTING),
+            attempt: AtomicU8::new(0),
+            received: AtomicU64::new(0),
+            alive: AtomicBool::new(true),
+        }
+    }
+
+    pub(crate) fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn view(&self) -> ConnectionView {
+        ConnectionView {
+            number: self.number,
+            state: match self.state.load(Ordering::Acquire) {
+                STATE_RECEIVING => ConnectionState::Receiving,
+                STATE_RETRYING => ConnectionState::Retrying,
+                _ => ConnectionState::Connecting,
+            },
+            downloaded: self.received.load(Ordering::Relaxed),
+            attempt: self.attempt.load(Ordering::Relaxed),
+        }
+    }
+
+    fn set(&self, state: u8) {
+        self.state.store(state, Ordering::Release);
+    }
+}
+
+const STATE_CONNECTING: u8 = 0;
+const STATE_RECEIVING: u8 = 1;
+const STATE_RETRYING: u8 = 2;
+
+/// Marks the connection gone however the worker exits.
+struct Alive<'a>(&'a ConnectionStatus);
+
+impl Drop for Alive<'_> {
+    fn drop(&mut self) {
+        self.0.alive.store(false, Ordering::Release);
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum WorkerExit {
     /// Nothing left to claim or split.
@@ -61,7 +119,12 @@ enum SlotError {
     Fetch(FetchError),
 }
 
-pub(crate) async fn run_worker(context: Arc<WorkerContext>, index: usize) -> WorkerExit {
+pub(crate) async fn run_worker(
+    context: Arc<WorkerContext>,
+    index: usize,
+    status: Arc<ConnectionStatus>,
+) -> WorkerExit {
+    let _alive = Alive(&status);
     let mut attempt = 0u32;
     let mut source = index % context.sources.len().max(1);
     loop {
@@ -74,10 +137,14 @@ pub(crate) async fn run_worker(context: Arc<WorkerContext>, index: usize) -> Wor
         let Some(slot) = context.table.claim() else {
             return WorkerExit::NoWork;
         };
-        let result = fetch_slot(&context, &slot, source).await;
+        status.set(STATE_CONNECTING);
+        let result = fetch_slot(&context, &slot, source, &status).await;
         context.table.release(&slot);
         match result {
-            Ok(()) => attempt = 0,
+            Ok(()) => {
+                attempt = 0;
+                status.attempt.store(0, Ordering::Relaxed);
+            }
             Err(SlotError::Cancelled) => return WorkerExit::Cancelled,
             Err(SlotError::WriterClosed) => return WorkerExit::WriterClosed,
             Err(SlotError::Fetch(FetchError::Throttled(_)))
@@ -92,6 +159,10 @@ pub(crate) async fn run_worker(context: Arc<WorkerContext>, index: usize) -> Wor
                 source = (source + 1) % context.sources.len().max(1);
                 let delay = backoff_delay(attempt, random_unit());
                 attempt += 1;
+                status
+                    .attempt
+                    .store(u8::try_from(attempt).unwrap_or(u8::MAX), Ordering::Relaxed);
+                status.set(STATE_RETRYING);
                 tokio::select! {
                     () = context.cancel.cancelled() => return WorkerExit::Cancelled,
                     () = tokio::time::sleep(delay) => {}
@@ -121,6 +192,7 @@ async fn fetch_slot(
     context: &WorkerContext,
     slot: &Arc<Slot>,
     source: usize,
+    status: &ConnectionStatus,
 ) -> Result<(), SlotError> {
     let mut start = slot.fetched.load(Ordering::Acquire);
     let end = slot.end();
@@ -146,7 +218,8 @@ async fn fetch_slot(
             result.map_err(SlotError::Fetch)?
         }
     };
-    pump(context, slot, stream, start).await
+    status.set(STATE_RECEIVING);
+    pump(context, slot, stream, start, status).await
 }
 
 /// Reads the stream into buffers for the writer. Stops at the boundary if the part shrinks.
@@ -155,6 +228,7 @@ async fn pump(
     slot: &Arc<Slot>,
     mut stream: ByteStream,
     start: u64,
+    status: &ConnectionStatus,
 ) -> Result<(), SlotError> {
     // Taken from the pool on the first byte, so idle or connecting workers hold no buffer.
     let mut buffer = Vec::new();
@@ -180,6 +254,7 @@ async fn pump(
         throttle(context, take).await?;
         fetched += take as u64;
         slot.fetched.store(fetched, Ordering::Release);
+        status.received.fetch_add(take as u64, Ordering::Relaxed);
         // Fill fixed-size buffers; a chunk may straddle two of them.
         let mut data = &chunk[..take];
         while !data.is_empty() {

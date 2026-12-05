@@ -23,9 +23,10 @@ use super::{
 };
 use crate::{
     domain::{
-        Category, Checkpoint, Connections, DownloadEvent, DownloadId, DownloadPreview,
-        DownloadRecord, DownloadState, DownloadView, EngineError, Language, LifecycleEvent,
-        NewDownload, Settings, SourceRequest, Validator,
+        Category, Checkpoint, Connections, DownloadDetails, DownloadEvent, DownloadId,
+        DownloadPreview, DownloadRecord, DownloadState, DownloadView, EngineError, Language,
+        LifecycleEvent, NewDownload, Phase, SegmentView, Settings, SourceRequest, UNBOUNDED,
+        Validator,
     },
     ports::{
         Clock, DigestFactory, EventSink, RateLimiter, RateLimiterFactory, StateStore, Storage,
@@ -350,6 +351,48 @@ impl Engine {
                 .await?
                 .map(|record| record.view())),
         }
+    }
+
+    /// What each connection is doing and which parts are still missing, for the progress
+    /// window. `None` for downloads that are not in memory (finished ones are not).
+    pub fn details(&self, id: DownloadId) -> Option<DownloadDetails> {
+        let state = self.inner.lock();
+        let entry = state.entries.get(&id)?;
+        let record = &entry.record;
+        let mut details = DownloadDetails {
+            id,
+            phase: Phase::Idle,
+            attempt: 0,
+            max_retries: state.settings.max_retries,
+            size: record.size,
+            speed_limit: record.speed_limit,
+            segments: Vec::new(),
+            connections: Vec::new(),
+        };
+        match &entry.run {
+            Some(run) => {
+                (details.phase, details.attempt) = run.shared.phase();
+                details.connections = run.shared.connections();
+                details.segments = run.shared.segments().unwrap_or_default();
+            }
+            None => {
+                details.segments = record
+                    .remaining
+                    .iter()
+                    .filter(|range| !range.is_empty() && range.end != UNBOUNDED)
+                    .map(|range| SegmentView {
+                        start: range.start,
+                        head: range.start,
+                        end: range.end,
+                        active: false,
+                    })
+                    .collect();
+            }
+        }
+        if record.size.is_none() {
+            details.segments.clear();
+        }
+        Some(details)
     }
 
     /// The folder a file of this name goes to with the current settings (category subfolder).

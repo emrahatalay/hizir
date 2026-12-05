@@ -1,10 +1,18 @@
 <script lang="ts">
   // IDM-style progress window of one download (or of a media download's parts together).
-  // Detailed: Windows 11 style speed graph plus details. Compact: name, percentage and a bar,
-  // like the collapsed Windows copy dialog. The choice is remembered for the next window.
+  // Detailed: tabs for status (Windows 11 style speed graph, facts and, on demand, the
+  // connection bar and table), this download's speed limit and what to do when it is done.
+  // Compact: name, percentage and a bar, like the collapsed Windows copy dialog.
+  // Both choices are remembered for the next window.
   import { untrack } from "svelte";
   import Button from "../atoms/Button.svelte";
   import SpeedGraph from "../molecules/SpeedGraph.svelte";
+  import SegmentBar from "../molecules/SegmentBar.svelte";
+  import Tabs from "../molecules/Tabs.svelte";
+  import ConnectionTable from "../organisms/ConnectionTable.svelte";
+  import SpeedLimitPanel from "../organisms/SpeedLimitPanel.svelte";
+  import AfterDonePanel from "../organisms/AfterDonePanel.svelte";
+  import type { DownloadDetails } from "../api/bindings/DownloadDetails";
   import { SpeedHistory, type Point } from "../charts/speedHistory";
   import ProgressBar from "../atoms/ProgressBar.svelte";
   import InfoGrid from "../molecules/InfoGrid.svelte";
@@ -28,10 +36,53 @@
   const ids = $derived(item?.ids ?? [id]);
 
   const COMPACT_KEY = "hizir.progress.compact";
+  const CONNECTIONS_KEY = "hizir.progress.connections";
   let compact = $state(localStorage.getItem(COMPACT_KEY) === "1");
+  let showConnections = $state(localStorage.getItem(CONNECTIONS_KEY) === "1");
+  type Tab = "status" | "limit" | "after";
+  let tab: Tab = $state("status");
   $effect(() => {
     localStorage.setItem(COMPACT_KEY, compact ? "1" : "0");
-    void api.resizeWindow(compact ? 440 : 540, compact ? 160 : 470);
+    localStorage.setItem(CONNECTIONS_KEY, showConnections ? "1" : "0");
+    const [width, height] = compact ? [440, 160] : showConnections ? [580, 760] : [580, 540];
+    void api.resizeWindow(width, height);
+  });
+
+  // The part being downloaded now (media downloads fetch their tracks one after another).
+  const detailId = $derived(
+    ids.find((part) => downloads.rows[part]?.state === "running") ?? ids[0],
+  );
+  let details = $state<DownloadDetails | null>(null);
+  $effect(() => {
+    const target = detailId;
+    let stopped = false;
+    const poll = async () => {
+      const next = await api.details(target).catch(() => null);
+      if (!stopped) details = next;
+    };
+    void poll();
+    const timer = setInterval(poll, 500);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  });
+
+  /** IDM's "Status" line: what is happening right now. */
+  const statusText = $derived.by(() => {
+    if (!row) return "";
+    if (row.state === "failed") return row.error ? errorMessage(row.error, t) : t("state.failed");
+    if (row.state !== "running") return t(`status.${row.state}`);
+    switch (details?.phase) {
+      case "retrying":
+        return t("status.retrying", { attempt: details.attempt, max: details.maxRetries });
+      case "verifying":
+        return t("status.verifying");
+      case "receiving":
+        return t("status.receiving");
+      default:
+        return t("status.connecting");
+    }
   });
 
   // Not reactive itself: `points` is refreshed after each sample.
@@ -62,6 +113,7 @@
     row
       ? [
           { label: t("confirm.address"), value: row.url },
+          { label: t("progress.status"), value: statusText, strong: true },
           { label: t("progress.folder"), value: row.directory },
           {
             label: t("confirm.size"),
@@ -84,6 +136,14 @@
             label: t("progress.connections"),
             value: row.state === "running" ? String(row.connections) : "—",
           },
+          ...(details?.speedLimit
+            ? [
+                {
+                  label: t("limit.tab"),
+                  value: formatSpeed(details.speedLimit, i18n.language),
+                },
+              ]
+            : []),
         ]
       : [],
   );
@@ -110,20 +170,48 @@
             </span>{/if}
         </span>
       {/if}
-      {#if row.state === "failed" && row.error}
-        <span class="error">{errorMessage(row.error, t)}</span>
-      {/if}
     </div>
     {#if compact}
       <ProgressBar value={ratio} {tone} label={row.fileName ?? row.url} />
+      <p class="line" title={statusText}>{statusText}</p>
     {:else}
-      <SpeedGraph
-        {points}
-        progress={row.size !== null ? ratio : null}
-        level={row.state === "running" ? history.level(row.speed) : 0}
-        label={t("progress.speedLabel", { speed: speedText })}
+      <Tabs
+        bind:value={tab}
+        label={t("progress.tabs")}
+        options={[
+          { value: "status", label: t("progress.tabStatus") },
+          { value: "limit", label: t("limit.tab") },
+          { value: "after", label: t("after.tab") },
+        ]}
       />
-      <InfoGrid items={facts} />
+      {#if tab === "status"}
+        <SpeedGraph
+          {points}
+          progress={row.size !== null ? ratio : null}
+          level={row.state === "running" ? history.level(row.speed) : 0}
+          label={t("progress.speedLabel", { speed: speedText })}
+        />
+        <InfoGrid items={facts} />
+        {#if showConnections}
+          <div class="connections">
+            <span class="caption">{t("progress.segments")}</span>
+            <SegmentBar
+              segments={details?.segments ?? []}
+              size={details?.size ?? row.size}
+              complete={row.state === "completed" || row.state === "merging"}
+              label={t("progress.segments")}
+            />
+            <ConnectionTable
+              connections={details?.connections ?? []}
+              maxRetries={details?.maxRetries ?? 0}
+            />
+          </div>
+        {/if}
+      {:else if tab === "limit"}
+        <SpeedLimitPanel {ids} current={details ? details.speedLimit : undefined} />
+      {:else}
+        <AfterDonePanel {ids} />
+      {/if}
     {/if}
   {:else}
     <p class="muted">{t("progress.gone")}</p>
@@ -134,6 +222,11 @@
       <span class="chevron" class:open={!compact}>›</span>
       {compact ? t("progress.more") : t("progress.less")}
     </button>
+    {#if !compact && tab === "status"}
+      <button class="details" type="button" onclick={() => (showConnections = !showConnections)}>
+        {showConnections ? t("progress.hideConnections") : t("progress.showConnections")}
+      </button>
+    {/if}
     <span class="spacer"></span>
     {#if row?.state === "running" || row?.state === "queued"}
       <Button icon="pause" label={t("action.pause")} onclick={() => perform(row, "pause", ids)} />
@@ -185,8 +278,23 @@
   .eta {
     margin-left: 0.35em;
   }
-  .error {
-    color: var(--color-danger);
+  .line {
+    margin: 0;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .connections {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 140px;
+  }
+  .caption {
+    color: var(--color-text-muted);
     font-size: var(--text-sm);
   }
   .muted {

@@ -80,6 +80,13 @@ mockIPC(
         return settings;
       case "resize_window":
         return null;
+      case "download_details":
+        return details((args as { id: number }).id);
+      case "get_after_done":
+        return afterDone;
+      case "set_after_done":
+        afterDone = (args as { actions: typeof afterDone }).actions;
+        return null;
       case "add_download":
         return 7;
       case "get_offer":
@@ -108,18 +115,61 @@ mockIPC(
   { shouldMockEvents: true },
 );
 
-// Fake live progress for the running rows.
+let afterDone = { openFile: false, revealFile: false, playSound: true, powerOff: false };
+
+// Fake live progress for the running rows; speeds wander so the graph has a shape, and a
+// finished row starts over.
 const progress = new Map([
   [8, 73 * MIB],
   [6, 2100 * MIB],
   [5, 1500 * MIB],
 ]);
+const sizeOf = (id: number) => active.find((row) => row.id === id)?.size ?? 1;
+let tick = 0;
 setInterval(() => {
+  tick += 1;
   const patches = [...progress].map(([id, done]) => {
-    const speed = (id === 6 ? 38 : 12) * MIB;
-    const next = done + speed / 4;
+    const base = id === 6 ? 38 : 12;
+    const speed = Math.max(1, base * (1 + 0.35 * Math.sin(tick / 9 + id) + 0.1 * Math.random()));
+    let next = done + (speed * MIB) / 4;
+    if (next >= sizeOf(id)) next = sizeOf(id) * 0.05;
     progress.set(id, next);
-    return { id, downloaded: next, speed, eta: 120, connections: id === 6 ? 12 : 6 };
+    return { id, downloaded: next, speed: speed * MIB, eta: 120, connections: id === 6 ? 12 : 6 };
   });
   void emit("progress", patches);
 }, 250);
+
+/** Six connections over equal parts, each as far along as the whole download. */
+function details(id: number) {
+  const row = active.find((entry) => entry.id === id);
+  if (!row) return null;
+  const size = row.size ?? 0;
+  const done = progress.get(id) ?? row.downloaded;
+  const running = progress.has(id);
+  const count = 6;
+  const part = size / count;
+  const ratio = size ? done / size : 0;
+  const segments = Array.from({ length: count }, (_, index) => {
+    const start = Math.round(index * part);
+    const end = Math.round((index + 1) * part);
+    const wobble = Math.min(1, Math.max(0, ratio + 0.08 * Math.sin(index * 1.7)));
+    return { start, head: Math.round(start + (end - start) * wobble), end, active: running };
+  }).filter((segment) => segment.head < segment.end);
+  return {
+    id,
+    phase: running ? "receiving" : "idle",
+    attempt: 0,
+    maxRetries: settings.maxRetries,
+    size,
+    speedLimit: null,
+    segments,
+    connections: running
+      ? segments.map((segment, index) => ({
+          number: index + 1,
+          state: index === 4 ? "retrying" : index === 5 ? "connecting" : "receiving",
+          downloaded: segment.head - segment.start,
+          attempt: index === 4 ? 2 : 0,
+        }))
+      : [],
+  };
+}

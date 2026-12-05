@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use common::{MIB, file_sha256, settings, start};
 use hizir_core::domain::{
-    Checksum, Connections, DownloadState, FailureReason, HashAlgorithm, NewDownload,
+    Checksum, ConnectionState, Connections, DownloadState, FailureReason, HashAlgorithm,
+    NewDownload, Phase,
 };
 use hizir_testkit::{TestServer, expected_sha256};
 
@@ -83,6 +84,52 @@ async fn dropped_connections_and_throttling_are_retried() {
         .await;
     let view = harness.wait_for(id, DownloadState::Completed).await;
     assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn details_show_connections_and_missing_parts() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 8 * MIB;
+    let id = harness
+        .add(server.url(size, "details.bin", "rate=1000000"))
+        .await;
+    harness.wait_for_progress(id, MIB).await;
+    let live = harness.engine.details(id).unwrap();
+    assert_eq!(live.phase, Phase::Receiving);
+    assert_eq!(live.size, Some(size));
+    assert!(live.connections.len() > 1, "{:?}", live.connections);
+    assert!(
+        live.connections
+            .iter()
+            .any(|connection| connection.state == ConnectionState::Receiving
+                && connection.downloaded > 0)
+    );
+    assert!(live.segments.iter().any(|segment| segment.active));
+    for segment in &live.segments {
+        assert!(segment.start <= segment.head && segment.head <= segment.end);
+        assert!(segment.end <= size);
+    }
+
+    harness.engine.pause(id).await.unwrap();
+    harness.wait_for(id, DownloadState::Paused).await;
+    let paused = harness.engine.details(id).unwrap();
+    assert_eq!(paused.phase, Phase::Idle);
+    assert_eq!(paused.connections, Vec::new());
+    let missing: u64 = paused.segments.iter().map(|s| s.end - s.start).sum();
+    let view = harness.engine.view(id).await.unwrap().unwrap();
+    assert_eq!(
+        missing,
+        size - view.downloaded,
+        "missing parts match progress"
+    );
+    assert!(paused.segments.iter().all(|segment| !segment.active));
 }
 
 #[tokio::test(flavor = "multi_thread")]

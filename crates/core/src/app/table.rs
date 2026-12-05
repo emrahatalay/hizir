@@ -11,11 +11,13 @@ use std::sync::{
 };
 
 use super::planner::choose_split;
-use crate::domain::ByteRange;
+use crate::domain::{ByteRange, SegmentView};
 
 /// Live state of one part.
 #[derive(Debug)]
 pub struct Slot {
+    /// Where the part began; fixed for its lifetime (for the progress view).
+    pub(crate) start: u64,
     /// Last offset the owner received from the network (not necessarily written).
     pub(crate) fetched: AtomicU64,
     /// Last offset written to disk; checkpoints use this.
@@ -27,6 +29,7 @@ pub struct Slot {
 impl Slot {
     fn new(range: ByteRange) -> Self {
         Self {
+            start: range.start,
             fetched: AtomicU64::new(range.start),
             written: AtomicU64::new(range.start),
             end: AtomicU64::new(range.end),
@@ -127,6 +130,23 @@ impl SegmentTable {
             .collect();
         ranges.sort_unstable_by_key(|range| range.start);
         ranges
+    }
+
+    /// Parts not fully written yet, sorted by start.
+    pub fn segments(&self) -> Vec<SegmentView> {
+        let mut segments: Vec<SegmentView> = self
+            .lock()
+            .iter()
+            .filter(|entry| !entry.slot.unwritten().is_empty())
+            .map(|entry| SegmentView {
+                start: entry.slot.start,
+                head: entry.slot.written.load(Ordering::Acquire),
+                end: entry.slot.end(),
+                active: entry.owned,
+            })
+            .collect();
+        segments.sort_unstable_by_key(|segment| segment.start);
+        segments
     }
 
     pub fn is_complete(&self) -> bool {

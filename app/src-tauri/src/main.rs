@@ -3,6 +3,7 @@
 // Release builds on Windows must not open a console window next to the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod after;
 mod commands;
 mod composition;
 mod flow;
@@ -73,6 +74,9 @@ fn main() {
             commands::show_progress,
             commands::close_window,
             commands::resize_window,
+            commands::download_details,
+            commands::get_after_done,
+            commands::set_after_done,
         ])
         .build(tauri::generate_context!());
 

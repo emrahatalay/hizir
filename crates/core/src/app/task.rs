@@ -4,8 +4,8 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering},
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU64, Ordering},
     },
 };
 
@@ -22,13 +22,13 @@ use super::{
     engine::Inner,
     planner::{MIN_SPLIT, initial_plan},
     table::SegmentTable,
-    worker::{WRITE_BUFFER, WorkerContext, WorkerExit, run_worker},
+    worker::{ConnectionStatus, WRITE_BUFFER, WorkerContext, WorkerExit, run_worker},
     writer::{WriteCommand, Writer, spawn_writer},
 };
 use crate::{
     domain::{
-        ByteRange, Checkpoint, DownloadRecord, FailureReason, FetchError, RemoteMeta,
-        SourceRequest, StorageError, UNBOUNDED,
+        ByteRange, Checkpoint, ConnectionView, DownloadRecord, FailureReason, FetchError, Phase,
+        RemoteMeta, SegmentView, SourceRequest, StorageError, UNBOUNDED,
     },
     ports::{Digest, Fetcher, FileSink, RateLimiter},
 };
@@ -51,6 +51,61 @@ pub(crate) struct TaskShared {
     pub checkpoint_requested: AtomicBool,
     /// Wakes the supervisor: target changed or checkpoint requested.
     pub wake: Notify,
+    /// For the progress window: see [`TaskShared::phase`].
+    pub(crate) phase: AtomicU8,
+    pub(crate) attempt: AtomicU8,
+    pub(crate) table: Mutex<Option<Arc<SegmentTable>>>,
+    pub(crate) connections: Mutex<Vec<Arc<ConnectionStatus>>>,
+}
+
+const PHASE_CONNECTING: u8 = 0;
+const PHASE_RECEIVING: u8 = 1;
+const PHASE_RETRYING: u8 = 2;
+const PHASE_VERIFYING: u8 = 3;
+
+impl TaskShared {
+    pub fn phase(&self) -> (Phase, u8) {
+        let phase = match self.phase.load(Ordering::Acquire) {
+            PHASE_RECEIVING => Phase::Receiving,
+            PHASE_RETRYING => Phase::Retrying,
+            PHASE_VERIFYING => Phase::Verifying,
+            _ => Phase::Connecting,
+        };
+        (phase, self.attempt.load(Ordering::Relaxed))
+    }
+
+    /// Unfinished parts, or `None` before the file is prepared.
+    pub fn segments(&self) -> Option<Vec<SegmentView>> {
+        self.table
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|table| table.segments())
+    }
+
+    /// Open connections in the order they were opened.
+    pub fn connections(&self) -> Vec<ConnectionView> {
+        self.connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|status| status.is_alive())
+            .map(|status| status.view())
+            .collect()
+    }
+
+    fn set_phase(&self, phase: u8) {
+        self.phase.store(phase, Ordering::Release);
+    }
+
+    fn add_connection(&self, status: Arc<ConnectionStatus>) {
+        let mut connections = self
+            .connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        connections.retain(|status| status.is_alive());
+        connections.push(status);
+    }
 }
 
 #[derive(Debug)]
@@ -141,7 +196,7 @@ async fn prepare(
         })
         .collect();
     let retries = inner.settings().max_retries;
-    let meta = probe_with_retry(&*fetcher, &sources[0], retries, cancel).await?;
+    let meta = probe_with_retry(&*fetcher, &sources[0], retries, cancel, shared).await?;
     sources[0].url = meta.effective_url.clone();
     sources = keep_matching_mirrors(&*fetcher, sources, &meta, cancel).await?;
 
@@ -193,18 +248,25 @@ async fn probe_with_retry(
     source: &SourceRequest,
     retries: u8,
     cancel: &CancellationToken,
+    shared: &TaskShared,
 ) -> Result<RemoteMeta, PrepareError> {
     let mut attempt = 0u32;
     loop {
         match stoppable(cancel, fetcher.probe(source)).await? {
             Ok(meta) => return Ok(meta),
             Err(error) if error.is_retryable() && attempt < u32::from(retries) => {
+                shared.attempt.store(
+                    u8::try_from(attempt + 1).unwrap_or(u8::MAX),
+                    Ordering::Relaxed,
+                );
+                shared.set_phase(PHASE_RETRYING);
                 stoppable(
                     cancel,
                     tokio::time::sleep(backoff_delay(attempt, random_unit())),
                 )
                 .await?;
                 attempt += 1;
+                shared.set_phase(PHASE_CONNECTING);
             }
             Err(error) => return Err(error.into()),
         }
@@ -307,6 +369,9 @@ async fn download(
         shared.desired.store(1, Ordering::Release);
     }
     let table = Arc::new(SegmentTable::new(ranges, MIN_SPLIT));
+    *shared.table.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&table));
+    shared.attempt.store(0, Ordering::Relaxed);
+    shared.set_phase(PHASE_RECEIVING);
     let pool = Arc::new(BufferPool::new(WRITE_BUFFER));
     let Writer { sender, handle } = spawn_writer(
         Arc::clone(&sink),
@@ -359,6 +424,7 @@ async fn download(
     if size.is_none() {
         record.size = Some(record.downloaded);
     }
+    shared.set_phase(PHASE_VERIFYING);
     verify_checksum(record, &sink, hasher).await
 }
 
@@ -402,7 +468,11 @@ async fn supervise(
     loop {
         let desired = usize::from(shared.desired.load(Ordering::Acquire).max(1));
         while !exhausted && workers.len() < desired && !context.cancel.is_cancelled() {
-            workers.spawn(run_worker(Arc::clone(context), spawned));
+            let status = Arc::new(ConnectionStatus::new(
+                u32::try_from(spawned + 1).unwrap_or(u32::MAX),
+            ));
+            shared.add_connection(Arc::clone(&status));
+            workers.spawn(run_worker(Arc::clone(context), spawned, status));
             spawned += 1;
         }
         let surplus = workers.len().saturating_sub(desired);
