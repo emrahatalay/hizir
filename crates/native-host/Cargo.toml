@@ -1,0 +1,17 @@
+[package]
+name = "hizir-native-host"
+description = "Hızır tarayıcı eklentisi için Native Messaging köprüsü"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hizir-native-host"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

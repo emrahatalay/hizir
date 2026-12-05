@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "tests"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+# Crate isimleri zaten modül adını taşıyor (ör. `hizir_core::ports::FetchError`);
+# tekrar uyarısı burada gürültüden ibaret.
+module_name_repetitions = "allow"
+# Her saf fonksiyona `#[must_use]` eklemek okunabilirliği düşürüyor; gerçekten
+# önemli olanlara elle eklenir.
+must_use_candidate = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Testler ve benchmark sırasında hash/IO kodu makul hızda çalışsın.
+[profile.dev.package."*"]
+opt-level = 2
