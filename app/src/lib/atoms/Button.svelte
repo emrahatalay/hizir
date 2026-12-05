@@ -44,7 +44,7 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-    height: 30px;
+    height: var(--control-height);
     padding: 0 var(--space-3);
     border: 1px solid transparent;
     border-radius: var(--radius-md);

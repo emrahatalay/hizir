@@ -84,7 +84,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 32px;
+    height: var(--control-height);
     padding: 0 var(--space-2);
     border: none;
     border-radius: var(--radius-md);

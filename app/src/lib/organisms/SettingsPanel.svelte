@@ -256,11 +256,11 @@
   .note {
     margin: 0;
     color: var(--color-text-subtle);
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
   .error {
     margin: 0;
     color: var(--color-danger);
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
 </style>

@@ -58,7 +58,7 @@
     padding: var(--space-2);
     border-radius: var(--radius-md);
     background: var(--color-surface);
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
   .line {
     display: flex;
