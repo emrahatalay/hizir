@@ -37,6 +37,11 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Gecko host manifesti ayrı (`allowed_extensions`), Mozilla klasörüne yazılır | Firefox'un belgelenmiş yolu. Zen 1.25b (macOS) bu klasörü okuyor; geçici yüklenen eklentiyle indirme yakalama elle doğrulandı (2026-12-05). |
 | Sidecar yalnızca `tauri.bundle.conf.json` ile | `externalBin` normal `cargo build/test`'te dosyanın varlığını şart koşar; CI'yi bozmasın. |
 | npm Tauri paketleri crate sürümüne sabit (`api ~2.12`, `plugin-dialog ~2.8`) | Tauri CLI uyumsuz minor sürümlerde derlemeyi reddeder. |
+| Medya: seçim sıradan motor indirmelerine dönüşür, birleştirme sonradan (`MediaService`, `media_jobs`) | Akışlar da paralel bağlantı, duraklat/sürdür ve hız sınırından yararlanır; birleştirme yeniden başlatmaya dayanır. |
+| HLS/DASH sahte şemalarla (`hls+https`, `dash+https`) `SegmentedFetcher`'a gider | Segmentler tek sanal dosya; boyutlar paralel probe ile (16 eşzamanlı) öğrenilince Range'ler parçalara eşlenir. Boyut bilinmezse sıralı indirilir. |
+| `yt-dlp` yalnızca çözer, indirmez; `ffmpeg -c copy` birleştirir; ikisi de sistemden (`ToolFinder`) | Hızır'ın çok bağlantılı motoru kullanılır, paket küçük kalır, araçlar ayrı güncellenir. googlevideo Range'i destekliyor (206 doğrulandı). |
+| YouTube ses seçimi: stereo AAC/Opus, `-drc` ve 5.1/AC-3 en sona | Gerçek format listesinde "en yüksek bit hızı" 5.1 veya E-AC-3 seçiyordu. |
+| Medya parçalarının "tamamlandı" bildirimi gösterilmez (`*.partN.ext`) | Kullanıcı yalnızca birleşmiş dosya için bildirim alır; parça hatası yine bildirilir. |
 | Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
 
 ## Bilinen eksikler
@@ -49,4 +54,9 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 - Firefox/Zen'de eklenti şimdilik geçici yükleniyor; kalıcı kurulum için AMO imzası gerekir. POST ile başlayan indirmeler uygulamada tekrarlanamaz.
 - Eklentinin indirme yakalaması için otomatik tarayıcı testi yok (Zen'de elle doğrulandı).
 - `ipc.json` uygulama sinyalle öldürülünce kalır (zararsız: host bağlanamazsa uygulamayı yeniden başlatır).
+- Medya: DASH'te yalnızca ilk Period okunur; çok dilli seslerde varsayılan/ilk ses seçilir; altyazı yok.
+- `yt-dlp`'ye tarayıcı çerezleri aktarılmıyor (yaş sınırlı/üyelik videoları çözülemez).
+- Sayfa içi medya düğmesi için otomatik tarayıcı testi yok; gerçek YouTube zinciri yalnızca
+  `#[ignore]` testle (`cargo test -p hizir-testkit --test media youtube -- --ignored`) doğrulandı.
+- Birleştirme başarısız olursa parçalar klasörde kalır; elle yeniden deneme düğmesi yok.
 - macOS DMG adımı Finder otomasyon izni ister; `bun run bundle:app` yalnızca `.app` üretir.

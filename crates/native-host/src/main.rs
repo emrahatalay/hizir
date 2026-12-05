@@ -22,7 +22,8 @@ use hizir_native_host::{
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-const IO_TIMEOUT: Duration = Duration::from_secs(10);
+/// Resolving a video page with yt-dlp can take several seconds.
+const IO_TIMEOUT: Duration = Duration::from_secs(60);
 const STARTUP_WAIT: Duration = Duration::from_secs(10);
 
 fn main() {

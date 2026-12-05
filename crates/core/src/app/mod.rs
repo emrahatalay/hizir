@@ -5,6 +5,7 @@ pub mod backoff;
 mod buffers;
 mod engine;
 pub mod hosts;
+mod media;
 pub mod metrics;
 pub mod planner;
 mod registry;
@@ -16,4 +17,5 @@ mod worker;
 mod writer;
 
 pub use engine::{Engine, EngineDeps};
+pub use media::{CompletionTap, FailureReport, MediaDeps, MediaService};
 pub use registry::FetcherRegistry;

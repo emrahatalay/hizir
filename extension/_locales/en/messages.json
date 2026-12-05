@@ -1,7 +1,58 @@
 {
-  "extName": { "message": "Hızır" },
-  "extDescription": { "message": "Sends browser downloads to the Hızır download manager." },
-  "menuDownload": { "message": "Download with Hızır" },
-  "actionOn": { "message": "Hızır: capturing downloads (click to pause)" },
-  "actionOff": { "message": "Hızır: paused (click to resume)" }
+  "extName": {
+    "message": "Hızır"
+  },
+  "extDescription": {
+    "message": "Sends browser downloads to the Hızır download manager."
+  },
+  "menuDownload": {
+    "message": "Download with Hızır"
+  },
+  "actionOn": {
+    "message": "Hızır: capturing downloads (click to pause)"
+  },
+  "actionOff": {
+    "message": "Hızır: paused (click to resume)"
+  },
+  "mediaButton": {
+    "message": "Download with Hızır"
+  },
+  "mediaLoading": {
+    "message": "Loading qualities…"
+  },
+  "mediaStarting": {
+    "message": "Starting…"
+  },
+  "mediaStarted": {
+    "message": "Download started in Hızır"
+  },
+  "mediaNone": {
+    "message": "No downloadable media found"
+  },
+  "mediaFailed": {
+    "message": "Could not start: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "mediaAudio": {
+    "message": "Audio only"
+  },
+  "mediaNeedsFfmpeg": {
+    "message": "Needs ffmpeg"
+  },
+  "mediaUnavailable": {
+    "message": "Unavailable"
+  },
+  "mediaNeedsYtdlp": {
+    "message": "This site needs yt-dlp"
+  },
+  "mediaLive": {
+    "message": "Live streams cannot be downloaded"
+  },
+  "mediaDrm": {
+    "message": "This content is DRM-protected and cannot be downloaded"
+  }
 }

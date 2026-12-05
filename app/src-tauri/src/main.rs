@@ -23,6 +23,7 @@ use tauri::{Manager, RunEvent};
 pub struct AppState {
     pub engine: Engine,
     pub sink: Arc<sink::TauriSink>,
+    pub media: hizir_core::app::MediaService,
 }
 
 fn main() {
@@ -40,7 +41,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let state = composition::build(app.handle())?;
-            ipc::serve(app.handle(), state.engine.clone());
+            ipc::serve(app.handle(), state.engine.clone(), state.media.clone());
             tray::create(app.handle(), &state)?;
             app.manage(state);
             // `--hidden` starts in the tray only (login items, background measurements).

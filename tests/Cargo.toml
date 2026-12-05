@@ -20,6 +20,7 @@ url = "2.5.9"
 workspace = true
 
 [dev-dependencies]
+async-trait = "0.1.92"
 hizir-core = { path = "../crates/core" }
 hizir-infra = { path = "../crates/infra" }
 tempfile = "3.27.0"

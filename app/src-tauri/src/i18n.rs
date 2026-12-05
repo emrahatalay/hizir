@@ -8,6 +8,7 @@ pub struct Strings {
     pub quit: &'static str,
     pub completed: &'static str,
     pub failed: &'static str,
+    pub merge_failed: &'static str,
 }
 
 pub const fn strings(language: Language) -> &'static Strings {
@@ -18,6 +19,7 @@ pub const fn strings(language: Language) -> &'static Strings {
             quit: "Çıkış",
             completed: "İndirme tamamlandı",
             failed: "İndirme başarısız",
+            merge_failed: "Video ve ses birleştirilemedi; parçalar klasörde duruyor",
         },
         Language::En => &Strings {
             open: "Open Hızır",
@@ -25,6 +27,7 @@ pub const fn strings(language: Language) -> &'static Strings {
             quit: "Quit",
             completed: "Download complete",
             failed: "Download failed",
+            merge_failed: "Could not combine video and audio; the parts are in the folder",
         },
     }
 }

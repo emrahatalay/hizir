@@ -1,0 +1,394 @@
+//! Media use cases: list the qualities of a stream or page, start the chosen one, and combine
+//! separate tracks once every part has finished.
+//!
+//! A choice becomes ordinary engine downloads, so streams get the same parallel connections,
+//! pause/resume and limits as files. When a plan has several streams (or needs a container
+//! change) a [`MediaJob`] is stored; [`CompletionTap`] reports finished downloads and the job
+//! runs the muxer, deletes the parts and points the first download at the combined file.
+
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use tokio::sync::mpsc;
+
+use super::{Engine, task::sanitize};
+use crate::{
+    domain::{
+        ChoiceNote, DownloadId, DownloadState, LifecycleEvent, MediaError, MediaInfo, MediaJob,
+        MediaOption, MediaQuery, NewDownload, ProgressPatch, ResolvedMedia,
+    },
+    ports::{EventSink, MediaJobStore, MediaResolver, Muxer},
+};
+
+/// Resolved lists are reused when the user picks a quality (yt-dlp takes seconds).
+const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+const CACHE_SIZE: usize = 16;
+
+/// Called when combining a job fails; the parts stay on disk.
+pub type FailureReport = Arc<dyn Fn(&MediaJob, &MediaError) + Send + Sync>;
+
+pub struct MediaDeps {
+    pub resolvers: Vec<Arc<dyn MediaResolver>>,
+    pub muxer: Arc<dyn Muxer>,
+    pub jobs: Arc<dyn MediaJobStore>,
+    pub on_failure: FailureReport,
+}
+
+impl std::fmt::Debug for MediaDeps {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MediaDeps")
+            .field("resolvers", &self.resolvers.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MediaService {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    engine: Engine,
+    deps: MediaDeps,
+    cache: Mutex<HashMap<String, (Instant, Arc<ResolvedMedia>)>>,
+    /// Jobs being combined right now, so repeated events do not start a second muxer.
+    combining: Mutex<HashSet<i64>>,
+}
+
+impl MediaService {
+    /// Starts listening for finished downloads (from [`CompletionTap`]) and finishes jobs
+    /// whose parts completed while the app was closed.
+    pub fn start(
+        engine: Engine,
+        deps: MediaDeps,
+        mut finished: mpsc::UnboundedReceiver<DownloadId>,
+    ) -> Self {
+        let service = Self {
+            inner: Arc::new(Inner {
+                engine,
+                deps,
+                cache: Mutex::new(HashMap::new()),
+                combining: Mutex::new(HashSet::new()),
+            }),
+        };
+        let listener = service.clone();
+        tokio::spawn(async move {
+            listener.check_all_jobs().await;
+            while let Some(id) = finished.recv().await {
+                listener.on_finished(id).await;
+            }
+        });
+        service
+    }
+
+    /// The quality list for the browser.
+    pub async fn inspect(&self, query: &MediaQuery) -> Result<MediaInfo, MediaError> {
+        let resolved = self.resolve(query, true).await?;
+        let muxer_ready = self.inner.deps.muxer.available();
+        let choices = resolved
+            .options
+            .iter()
+            .map(|option| {
+                let mut choice = option.choice.clone();
+                // One stream that only wanted a container change is still usable as is.
+                let blocked = option.plan.mux && option.plan.streams.len() > 1 && !muxer_ready;
+                choice.available = !blocked;
+                choice.note = blocked.then_some(ChoiceNote::NeedsFfmpeg);
+                choice
+            })
+            .collect();
+        Ok(MediaInfo {
+            title: resolved.title.clone(),
+            choices,
+        })
+    }
+
+    /// Starts the chosen option; returns the downloads it created.
+    pub async fn grab(
+        &self,
+        query: &MediaQuery,
+        choice: &str,
+    ) -> Result<Vec<DownloadId>, MediaError> {
+        let resolved = self.resolve(query, false).await?;
+        let option = resolved
+            .options
+            .iter()
+            .find(|option| option.choice.id == choice)
+            .ok_or(MediaError::UnknownChoice)?;
+        let title = query.title.as_deref().unwrap_or(&resolved.title);
+        self.start_option(title, option).await
+    }
+
+    async fn resolve(
+        &self,
+        query: &MediaQuery,
+        fresh: bool,
+    ) -> Result<Arc<ResolvedMedia>, MediaError> {
+        let key = format!("{:?}|{}", query.kind, query.url);
+        if !fresh && let Some(cached) = self.cached(&key) {
+            return Ok(cached);
+        }
+        let handler = self
+            .inner
+            .deps
+            .resolvers
+            .iter()
+            .find(|candidate| candidate.supports(query.kind))
+            .ok_or_else(|| MediaError::Unsupported(format!("{:?}", query.kind)))?;
+        let resolved = Arc::new(handler.resolve(query).await?);
+        let mut cache = self
+            .inner
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        cache.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+        if cache.len() >= CACHE_SIZE
+            && let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(key, _)| key.clone())
+        {
+            cache.remove(&oldest);
+        }
+        cache.insert(key, (Instant::now(), Arc::clone(&resolved)));
+        Ok(resolved)
+    }
+
+    fn cached(&self, key: &str) -> Option<Arc<ResolvedMedia>> {
+        let cache = self
+            .inner
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        cache
+            .get(key)
+            .filter(|(at, _)| at.elapsed() < CACHE_TTL)
+            .map(|(_, resolved)| Arc::clone(resolved))
+    }
+
+    async fn start_option(
+        &self,
+        title: &str,
+        option: &MediaOption,
+    ) -> Result<Vec<DownloadId>, MediaError> {
+        let engine = &self.inner.engine;
+        let plan = &option.plan;
+        let base = base_name(title);
+        let muxer_ready = self.inner.deps.muxer.available();
+        let single = plan.streams.len() == 1;
+        // Without ffmpeg a single stream is kept in its own container (e.g. `.ts`).
+        let combine = plan.mux && (muxer_ready || !single);
+        if plan.mux && !single && !muxer_ready {
+            return Err(MediaError::ToolMissing("ffmpeg"));
+        }
+        if !combine {
+            let stream = plan.streams.first().ok_or(MediaError::UnknownChoice)?;
+            let extension = if plan.mux {
+                &stream.extension
+            } else {
+                &plan.output_extension
+            };
+            let id = engine
+                .add(NewDownload {
+                    sources: vec![stream.url.clone()],
+                    headers: stream.headers.clone(),
+                    file_name: Some(format!("{base}.{extension}")),
+                    ..NewDownload::default()
+                })
+                .await
+                .map_err(|error| MediaError::Engine(error.to_string()))?;
+            return Ok(vec![id]);
+        }
+
+        let output_name = format!("{base}.{}", plan.output_extension);
+        let directory = engine.directory_for(&output_name);
+        // Parts start paused so none can finish before its job is stored.
+        let mut parts = Vec::with_capacity(plan.streams.len());
+        for (index, stream) in plan.streams.iter().enumerate() {
+            let added = engine
+                .add(NewDownload {
+                    sources: vec![stream.url.clone()],
+                    headers: stream.headers.clone(),
+                    directory: Some(directory.clone()),
+                    file_name: Some(format!("{base}.part{}.{}", index + 1, stream.extension)),
+                    start_paused: true,
+                    ..NewDownload::default()
+                })
+                .await;
+            match added {
+                Ok(id) => parts.push(id),
+                Err(error) => {
+                    for id in parts {
+                        let _ = engine.remove(id, true).await;
+                    }
+                    return Err(MediaError::Engine(error.to_string()));
+                }
+            }
+        }
+        let job = MediaJob {
+            id: 0,
+            parts: parts.clone(),
+            directory,
+            output_name,
+        };
+        self.inner
+            .deps
+            .jobs
+            .insert_job(&job)
+            .await
+            .map_err(|error| MediaError::Engine(error.to_string()))?;
+        for id in &parts {
+            let _ = engine.resume(*id).await;
+        }
+        Ok(parts)
+    }
+
+    async fn on_finished(&self, id: DownloadId) {
+        let Ok(jobs) = self.inner.deps.jobs.load_jobs().await else {
+            return;
+        };
+        for job in jobs.into_iter().filter(|job| job.parts.contains(&id)) {
+            self.try_combine(job).await;
+        }
+    }
+
+    async fn check_all_jobs(&self) {
+        let Ok(jobs) = self.inner.deps.jobs.load_jobs().await else {
+            return;
+        };
+        for job in jobs {
+            self.try_combine(job).await;
+        }
+    }
+
+    /// Combines the job if every part is complete; forgets it if a part was removed.
+    async fn try_combine(&self, job: MediaJob) {
+        let engine = &self.inner.engine;
+        let mut inputs = Vec::with_capacity(job.parts.len());
+        for id in &job.parts {
+            match engine.view(*id).await {
+                Ok(Some(view)) if view.state == DownloadState::Completed => {
+                    let Some(name) = view.file_name else { return };
+                    inputs.push(PathBuf::from(&view.directory).join(name));
+                }
+                // Still running, paused or failed: wait for the user or the next event.
+                Ok(Some(_)) | Err(_) => return,
+                // A part was removed from the list: the job can never finish.
+                Ok(None) => {
+                    let _ = self.inner.deps.jobs.delete_job(job.id).await;
+                    return;
+                }
+            }
+        }
+        if !self
+            .inner
+            .combining
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(job.id)
+        {
+            return;
+        }
+        let result = self.combine(&job, &inputs).await;
+        self.inner
+            .combining
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&job.id);
+        if let Err(error) = result {
+            // The parts stay on disk, so nothing the user downloaded is lost.
+            (self.inner.deps.on_failure)(&job, &error);
+        }
+        let _ = self.inner.deps.jobs.delete_job(job.id).await;
+    }
+
+    async fn combine(&self, job: &MediaJob, inputs: &[PathBuf]) -> Result<(), MediaError> {
+        let engine = &self.inner.engine;
+        let (output_name, size) = self
+            .inner
+            .deps
+            .muxer
+            .mux(inputs, &job.directory, &job.output_name)
+            .await?;
+        self.inner.deps.muxer.remove(inputs).await;
+        let (first, rest) = job.parts.split_first().ok_or(MediaError::UnknownChoice)?;
+        engine
+            .adopt_output(*first, output_name, size)
+            .await
+            .map_err(|error| MediaError::Engine(error.to_string()))?;
+        for id in rest {
+            let _ = engine.remove(*id, false).await;
+        }
+        Ok(())
+    }
+}
+
+/// Reports completed downloads to the [`MediaService`] and passes every event on.
+pub struct CompletionTap {
+    inner: Arc<dyn EventSink>,
+    finished: mpsc::UnboundedSender<DownloadId>,
+}
+
+impl std::fmt::Debug for CompletionTap {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CompletionTap")
+            .finish_non_exhaustive()
+    }
+}
+
+impl CompletionTap {
+    pub fn new(inner: Arc<dyn EventSink>) -> (Self, mpsc::UnboundedReceiver<DownloadId>) {
+        let (finished, receiver) = mpsc::unbounded_channel();
+        (Self { inner, finished }, receiver)
+    }
+}
+
+impl EventSink for CompletionTap {
+    fn is_active(&self) -> bool {
+        self.inner.is_active()
+    }
+
+    fn progress(&self, patches: &[ProgressPatch]) {
+        self.inner.progress(patches);
+    }
+
+    fn lifecycle(&self, event: &LifecycleEvent) {
+        if let LifecycleEvent::Upserted(view) = event
+            && view.state == DownloadState::Completed
+        {
+            let _ = self.finished.send(view.id);
+        }
+        self.inner.lifecycle(event);
+    }
+}
+
+/// A file name from a page title: no reserved characters, bounded length.
+fn base_name(title: &str) -> String {
+    let cleaned = sanitize(title.trim());
+    let trimmed: String = cleaned.chars().take(150).collect();
+    let trimmed = trimmed.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if trimmed.is_empty() {
+        "media".into()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base_name_is_safe_and_bounded() {
+        assert_eq!(base_name("  A/B: c?  "), "A_B_ c_");
+        assert_eq!(base_name("..."), "download");
+        assert_eq!(base_name(&"x".repeat(300)).chars().count(), 150);
+    }
+}

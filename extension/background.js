@@ -60,6 +60,22 @@ function baseName(path) {
   return path ? path.split(/[\\/]/).pop() || undefined : undefined;
 }
 
+/** Asks the app about a media stream or video page (`inspect`) or starts a quality (`grab`). */
+async function mediaRequest(type, query, choice) {
+  const response = await chrome.runtime.sendNativeMessage(HOST, {
+    type,
+    kind: query.kind,
+    url: query.url,
+    title: query.title || undefined,
+    referrer: query.referrer || undefined,
+    cookies: await cookieHeader(query.url),
+    userAgent: navigator.userAgent,
+    choice,
+  });
+  if (!response?.ok) throw new Error(response?.error ?? "no response");
+  return response;
+}
+
 async function handOver(url, { fileName, referrer } = {}) {
   const response = await chrome.runtime.sendNativeMessage(HOST, {
     type: "download",
@@ -127,3 +143,150 @@ async function setUp() {
 
 chrome.runtime.onInstalled.addListener(setUp);
 chrome.runtime.onStartup.addListener(setUp);
+
+// ---------------------------------------------------------------------------------------------
+// Media detection: remembers audio/video files and stream manifests each tab loads, so the
+// in-page button (content.js) can offer them. Kept in `storage.session` because the service
+// worker is stopped when idle.
+
+const MANIFEST_TYPES = {
+  "application/vnd.apple.mpegurl": "hls",
+  "application/x-mpegurl": "hls",
+  "audio/mpegurl": "hls",
+  "audio/x-mpegurl": "hls",
+  "application/dash+xml": "dash",
+};
+/** Stream fragments are parts of a manifest, never offered on their own. */
+const FRAGMENT_TYPES = /^(video\/mp2t|video\/iso\.segment|audio\/iso\.segment)$/i;
+const FRAGMENT_PATH = /\.(ts|m4s|m4f|cmfv|cmfa|aac)$/i;
+const MIN_FILE_SIZE = 512 * 1024;
+const MAX_ITEMS = 30;
+
+const tabKey = (tabId) => `media:${tabId}`;
+
+function header(headers, name) {
+  return headers?.find((entry) => entry.name.toLowerCase() === name)?.value;
+}
+
+/** Total size from `Content-Range: bytes a-b/total`, else `Content-Length` of a full response. */
+function responseSize(details) {
+  const range = header(details.responseHeaders, "content-range");
+  const total = range?.match(/\/(\d+)\s*$/)?.[1];
+  if (total) return Number(total);
+  const length = header(details.responseHeaders, "content-length");
+  return details.statusCode === 200 && length ? Number(length) : undefined;
+}
+
+function classify(url, contentType) {
+  const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  const path = url.pathname.toLowerCase();
+  if (MANIFEST_TYPES[type]) return MANIFEST_TYPES[type];
+  if (path.endsWith(".m3u8")) return "hls";
+  if (path.endsWith(".mpd")) return "dash";
+  if (FRAGMENT_TYPES.test(type) || FRAGMENT_PATH.test(path)) return null;
+  if (/^(video|audio)\//.test(type)) return "file";
+  return null;
+}
+
+/** Range players request the same file many times; strip range-like query parameters. */
+function mediaKey(url) {
+  const copy = new URL(url);
+  for (const name of ["range", "bytes", "start", "end"]) copy.searchParams.delete(name);
+  copy.hash = "";
+  return copy.href;
+}
+
+async function readMedia(tabId) {
+  const key = tabKey(tabId);
+  const stored = await chrome.storage.session.get(key);
+  return stored[key] ?? [];
+}
+
+async function writeMedia(tabId, items) {
+  await chrome.storage.session.set({ [tabKey(tabId)]: items.slice(-MAX_ITEMS) });
+}
+
+chrome.webRequest.onHeadersReceived.addListener(
+  (details) => {
+    if (details.tabId < 0 || details.statusCode >= 400) return;
+    let url;
+    try {
+      url = new URL(details.url);
+    } catch {
+      return;
+    }
+    // YouTube is resolved from the page URL (step 3); its googlevideo chunks are noise.
+    if (url.hostname.endsWith("googlevideo.com")) return;
+    const kind = classify(url, header(details.responseHeaders, "content-type"));
+    if (!kind) return;
+    const size = responseSize(details);
+    if (kind === "file" && size !== undefined && size < MIN_FILE_SIZE) return;
+    recordMedia(details.tabId, {
+      key: mediaKey(url.href),
+      url: details.url,
+      kind,
+      size,
+      contentType: header(details.responseHeaders, "content-type"),
+    });
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other"] },
+  ["responseHeaders"],
+);
+
+// Serialize writes per tab: webRequest events arrive in bursts.
+const pendingWrites = new Map();
+
+function recordMedia(tabId, item) {
+  const previous = pendingWrites.get(tabId) ?? Promise.resolve();
+  const next = previous.then(async () => {
+    const items = await readMedia(tabId);
+    const existing = items.find((entry) => entry.key === item.key);
+    if (existing) {
+      existing.size ??= item.size;
+      await writeMedia(tabId, items);
+      return;
+    }
+    items.push(item);
+    await writeMedia(tabId, items);
+    chrome.tabs.sendMessage(tabId, { type: "media:changed" }).catch(() => {});
+  });
+  pendingWrites.set(
+    tabId,
+    next.catch(() => {}),
+  );
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  chrome.storage.session.remove(tabKey(tabId));
+});
+
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  // A new document starts: what the old page loaded no longer applies.
+  if (change.status === "loading" && change.url) chrome.storage.session.remove(tabKey(tabId));
+});
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  const tabId = sender.tab?.id;
+  if (tabId === undefined || typeof message?.type !== "string") return false;
+  const handlers = {
+    "media:list": async () => ({ items: await readMedia(tabId), enabled: await isEnabled() }),
+    "media:download": async () => {
+      await handOver(message.url, { fileName: message.fileName, referrer: message.referrer });
+      return { ok: true };
+    },
+    "media:inspect": async () => {
+      const { media } = await mediaRequest("inspect", message.query);
+      return { ok: true, media };
+    },
+    "media:grab": async () => {
+      await mediaRequest("grab", message.query, message.choice);
+      return { ok: true };
+    },
+  };
+  const handler = handlers[message.type];
+  if (!handler) return false;
+  handler()
+    .then(reply)
+    .catch((error) => reply({ ok: false, error: error.message }));
+  return true; // keeps `reply` alive for the async answer
+});

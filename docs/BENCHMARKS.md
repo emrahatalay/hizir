@@ -65,3 +65,16 @@ cargo build --release -p hizir-cli -p hizir-testkit --bins
 ./target/release/hizir-testserver 127.0.0.1:8737 &
 /usr/bin/time -l ./target/release/hizir get "http://127.0.0.1:8737/files/1073741824/a.bin?rate=20000000" -c 8 -o /tmp
 ```
+
+## Media (YouTube, real network)
+
+`youtube_smallest_quality_end_to_end` (ignored test): yt-dlp resolves the page, the engine
+downloads the video and audio tracks from googlevideo with 4 connections each, ffmpeg combines
+them with `-c copy`.
+
+| Choice | Size | Time (resolve excluded) |
+|---|---|---|
+| 144p MP4 (H.264 + AAC) | 14.9 MB | 1.8 s, including the combine step |
+
+Resolving with `yt-dlp -J` takes ~3 s on its own and is cached for 10 minutes, so picking a
+quality after opening the list does not run it again.

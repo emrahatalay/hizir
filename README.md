@@ -126,6 +126,38 @@ ulaşılamazsa ya da ayarlarda yakalama kapalıysa indirme tarayıcıda yeniden 
 pencerelerdeki indirmelere dokunulmaz. Bağlantılarda sağ tık menüsünde **Hızır ile indir** vardır,
 araç çubuğu simgesi yakalamayı açıp kapatır.
 
+### Video ve ses indirme
+
+Sayfada bir `<video>` ya da `<audio>` oynatılınca üzerinde **Hızır ile indir** düğmesi çıkar.
+Tıklayınca kalite listesi açılır; seçilen kalite doğrudan uygulamada başlar.
+
+- **Düz dosyalar** (`.mp4`, `.webm`, `.mp3`…): eklentinin gördüğü adresler listelenir, seçilen
+  dosya normal indirme olarak eklenir.
+- **HLS (`.m3u8`) ve DASH (`.mpd`):** uygulama manifesti okuyup kaliteleri çıkarır. Segmentler tek
+  bir sanal dosya gibi indirilir (`hls+https://…`, `dash+https://…`); her segmentin boyutu
+  önceden öğrenildiği için motor bunu da paralel bağlantılarla, duraklat/sürdür destekli indirir.
+  MPEG-TS akışları ve ayrı ses izleri sonunda `ffmpeg -c copy` ile MP4'e taşınır (yeniden
+  kodlama yok, saniyeler sürer).
+- **YouTube:** oynatıcının üzerindeki düğme sayfa adresini uygulamaya gönderir. `yt-dlp` yalnızca
+  format listesini ve doğrudan adresleri verir; indirmeyi Hızır'ın kendi motoru çok bağlantıyla
+  yapar, video ve ses izleri `ffmpeg` ile birleştirilir. Her yükseklik için tek seçenek sunulur
+  (aynı yükseklikte MP4/H.264 önceliklidir) ve en sonda "Yalnızca ses" (M4A) vardır.
+
+Gerekenler sistemden kullanılır, uygulamaya gömülmez:
+
+```bash
+brew install yt-dlp ffmpeg
+```
+
+(Linux'ta paket yöneticisi, Windows'ta `winget install yt-dlp ffmpeg`.) Uygulama `PATH`'e ek
+olarak `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` ve `~/.local/bin` klasörlerine de bakar;
+sonradan kurulan araç yeniden başlatmadan bulunur. `ffmpeg` yoksa birleştirme gerektiren
+kaliteler listede "ffmpeg gerekli" diye pasif görünür; tek parçalı olanlar yine indirilebilir.
+
+DRM'li içerik (Widevine/FairPlay, şifreli HLS anahtarları, DASH `ContentProtection`) ve canlı
+yayınlar desteklenmez. YouTube'un kullanım koşulları izinsiz indirmeyi yasaklar; indirdiğiniz
+içeriğin kullanım sorumluluğu size aittir.
+
 Güvenlik: uygulama yalnızca `127.0.0.1` üzerinde, rastgele bir portta dinler. Her istek, uygulama
 veri klasöründeki yalnızca sahibinin okuyabildiği `ipc.json` dosyasındaki 256 bitlik token'ı taşımak
 zorundadır.

@@ -14,6 +14,26 @@ pub enum Request {
     Ping,
     /// Hand a download over to the app.
     Download(BrowserDownload),
+    /// List the qualities of a media stream or video page (answer in `Response::media`).
+    Inspect(MediaRequest),
+    /// Start the quality `MediaRequest::choice`.
+    Grab(MediaRequest),
+}
+
+/// A media element the extension found on a page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MediaRequest {
+    /// `file`, `hls`, `dash` or `page`.
+    pub kind: String,
+    pub url: String,
+    /// Page title, used as the file name.
+    pub title: Option<String>,
+    pub referrer: Option<String>,
+    pub cookies: Option<String>,
+    pub user_agent: Option<String>,
+    /// Choice id from the `inspect` answer (only for `grab`).
+    pub choice: Option<String>,
 }
 
 /// A download captured in the browser, with what is needed to repeat the request.
@@ -38,6 +58,9 @@ pub struct Response {
     pub capture: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The quality list of an `inspect` request (`{title, choices}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<serde_json::Value>,
 }
 
 impl Response {
@@ -46,6 +69,7 @@ impl Response {
             ok: true,
             capture,
             error: None,
+            media: None,
         }
     }
 
@@ -54,6 +78,7 @@ impl Response {
             ok: false,
             capture: false,
             error: Some(message.into()),
+            media: None,
         }
     }
 }
@@ -84,6 +109,23 @@ mod tests {
         );
         let ping: Request = serde_json::from_str(r#"{"type":"ping"}"#).unwrap();
         assert_eq!(ping, Request::Ping);
+    }
+
+    #[test]
+    fn media_requests() {
+        let json = r#"{"type":"grab","kind":"hls","url":"https://a.test/m.m3u8","title":"T","userAgent":"UA","choice":"hls-0"}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            request,
+            Request::Grab(MediaRequest {
+                kind: "hls".into(),
+                url: "https://a.test/m.m3u8".into(),
+                title: Some("T".into()),
+                user_agent: Some("UA".into()),
+                choice: Some("hls-0".into()),
+                ..MediaRequest::default()
+            })
+        );
     }
 
     #[test]

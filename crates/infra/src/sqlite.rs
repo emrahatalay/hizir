@@ -3,15 +3,19 @@
 //! `rusqlite` is synchronous and fast; all writes are batched and rare, so one connection on
 //! one thread, fed through a channel, is simpler than an async driver and never blocks Tokio.
 
-use std::{path::Path, sync::mpsc, thread};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+};
 
 use async_trait::async_trait;
 use hizir_core::{
     domain::{
-        ByteRange, Checkpoint, DownloadId, DownloadRecord, DownloadState, DownloadView, Settings,
-        StoreError, Validator,
+        ByteRange, Checkpoint, DownloadId, DownloadRecord, DownloadState, DownloadView, MediaJob,
+        Settings, StoreError, Validator,
     },
-    ports::StateStore,
+    ports::{MediaJobStore, StateStore},
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -20,7 +24,8 @@ use tokio::sync::oneshot;
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 
 /// Schema migrations, applied in order; `PRAGMA user_version` stores how many ran.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE downloads (
         id             INTEGER PRIMARY KEY,
         sources        TEXT    NOT NULL,
@@ -48,7 +53,16 @@ const MIGRATIONS: &[&str] = &["
     );
     CREATE INDEX segments_download ON segments(download_id);
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-"];
+",
+    "
+    CREATE TABLE media_jobs (
+        id          INTEGER PRIMARY KEY,
+        parts       TEXT NOT NULL,
+        directory   TEXT NOT NULL,
+        output_name TEXT NOT NULL
+    );
+",
+];
 
 const RECORD_COLUMNS: &str = "id, sources, headers, directory, file_name, state, error, size, \
     accepts_ranges, etag, last_modified, downloaded, connections, speed_limit, checksum, \
@@ -273,6 +287,67 @@ impl StateStore for SqliteStore {
     }
 }
 
+#[async_trait]
+impl MediaJobStore for SqliteStore {
+    async fn insert_job(&self, job: &MediaJob) -> Result<i64, StoreError> {
+        let parts: Vec<i64> = job.parts.iter().map(|id| id.0).collect();
+        let parts = serde_json::to_string(&parts).map_err(backend)?;
+        let directory = job.directory.to_string_lossy().into_owned();
+        let output_name = job.output_name.clone();
+        self.call(move |connection| {
+            connection.execute(
+                "INSERT INTO media_jobs (parts, directory, output_name) VALUES (?1, ?2, ?3)",
+                params![parts, directory, output_name],
+            )?;
+            Ok(connection.last_insert_rowid())
+        })
+        .await
+    }
+
+    async fn delete_job(&self, id: i64) -> Result<(), StoreError> {
+        self.call(move |connection| {
+            connection
+                .execute("DELETE FROM media_jobs WHERE id = ?1", [id])
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn load_jobs(&self) -> Result<Vec<MediaJob>, StoreError> {
+        let rows = self
+            .call(|connection| {
+                let mut statement = connection.prepare(
+                    "SELECT id, parts, directory, output_name FROM media_jobs ORDER BY id",
+                )?;
+                let rows = statement
+                    .query_map([], |row| {
+                        Ok((
+                            row.get::<_, i64>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                            row.get::<_, String>(3)?,
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(rows)
+            })
+            .await?;
+        // A row that no longer parses is skipped rather than blocking every other job.
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, parts, directory, output_name)| {
+                let parts: Vec<i64> = serde_json::from_str(&parts).ok()?;
+                Some(MediaJob {
+                    id,
+                    parts: parts.into_iter().map(DownloadId).collect(),
+                    directory: PathBuf::from(directory),
+                    output_name,
+                })
+            })
+            .collect())
+    }
+}
+
 fn write_segments(
     transaction: &Transaction<'_>,
     id: DownloadId,
@@ -438,4 +513,25 @@ const fn from_sql(value: i64) -> u64 {
 
 fn backend(error: impl std::fmt::Display) -> StoreError {
     StoreError::Backend(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn media_jobs_round_trip() {
+        let store = SqliteStore::in_memory().unwrap();
+        let job = MediaJob {
+            id: 0,
+            parts: vec![DownloadId(3), DownloadId(4)],
+            directory: PathBuf::from("/downloads/Video"),
+            output_name: "Clip.mp4".into(),
+        };
+        let id = store.insert_job(&job).await.unwrap();
+        let loaded = store.load_jobs().await.unwrap();
+        assert_eq!(loaded, [MediaJob { id, ..job }]);
+        store.delete_job(id).await.unwrap();
+        assert_eq!(store.load_jobs().await.unwrap(), Vec::<MediaJob>::new());
+    }
 }

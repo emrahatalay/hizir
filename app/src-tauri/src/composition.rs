@@ -3,13 +3,13 @@
 use std::sync::Arc;
 
 use hizir_core::{
-    app::{Engine, EngineDeps, FetcherRegistry},
+    app::{CompletionTap, Engine, EngineDeps, FetcherRegistry, MediaDeps, MediaService},
     domain::{Language, Settings},
     ports::StateStore,
 };
 use hizir_infra::{
-    HttpConfig, HttpFetcher, LocalStorage, SqliteStore, StandardDigests, SystemClock,
-    TokenBucketFactory,
+    FfmpegMuxer, HttpConfig, HttpFetcher, LocalStorage, ManifestResolver, SegmentedFetcher,
+    SqliteStore, StandardDigests, SystemClock, TokenBucketFactory, ToolFinder, YtDlpResolver,
 };
 use tauri::{AppHandle, Manager};
 
@@ -36,11 +36,15 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
     })?;
 
     let sink = Arc::new(TauriSink::new(app.clone(), system_language));
+    // Finished downloads are also reported to the media service, which combines tracks.
+    let (tap, finished) = CompletionTap::new(sink.clone());
     let deps = EngineDeps {
-        fetchers: FetcherRegistry::default().register(Arc::new(fetcher)),
+        fetchers: FetcherRegistry::default()
+            .register(Arc::new(SegmentedFetcher::new(fetcher.clone())))
+            .register(Arc::new(fetcher.clone())),
         storage: Arc::new(LocalStorage),
-        store,
-        events: sink.clone(),
+        store: store.clone(),
+        events: Arc::new(tap),
         clock: Arc::new(SystemClock),
         limiters: Arc::new(TokenBucketFactory),
         digests: Arc::new(StandardDigests),
@@ -48,5 +52,29 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
     };
     let engine = tauri::async_runtime::block_on(Engine::start(deps, defaults))?;
     sink.attach(engine.clone());
-    Ok(AppState { engine, sink })
+
+    let tools = ToolFinder::system();
+    let failures = sink.clone();
+    let media_deps = MediaDeps {
+        resolvers: vec![
+            Arc::new(ManifestResolver::new(fetcher)),
+            Arc::new(YtDlpResolver::new(tools.clone())),
+        ],
+        muxer: Arc::new(FfmpegMuxer::new(tools)),
+        jobs: store,
+        on_failure: Arc::new(move |job, error| {
+            tracing::warn!(%error, output = %job.output_name, "combining media failed");
+            failures.notify_merge_failed(&job.output_name);
+        }),
+    };
+    // `MediaService::start` spawns its listener, so it runs inside the runtime.
+    let media = tauri::async_runtime::block_on({
+        let engine = engine.clone();
+        async move { MediaService::start(engine, media_deps, finished) }
+    });
+    Ok(AppState {
+        engine,
+        sink,
+        media,
+    })
 }

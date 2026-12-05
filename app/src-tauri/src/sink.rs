@@ -70,6 +70,11 @@ impl TauriSink {
             .show();
     }
 
+    /// A media job's tracks could not be combined.
+    pub fn notify_merge_failed(&self, output_name: &str) {
+        self.notify(i18n::strings(self.language()).merge_failed, output_name);
+    }
+
     fn on_queue_finished(&self) {
         let Some(engine) = self.engine.get().cloned() else {
             return;
@@ -106,6 +111,8 @@ impl EventSink for TauriSink {
                 let strings = i18n::strings(self.language());
                 let name = view.file_name.as_deref().unwrap_or(&view.url);
                 match view.state {
+                    // The tracks of a media download are announced once, as the combined file.
+                    DownloadState::Completed if is_media_part(name) => {}
                     DownloadState::Completed => self.notify(strings.completed, name),
                     DownloadState::Failed => self.notify(strings.failed, name),
                     _ => {}
@@ -124,5 +131,30 @@ impl EventSink for TauriSink {
                 self.on_queue_finished();
             }
         }
+    }
+}
+
+/// `Title.part1.mp4`: one track of a media download (see `MediaService`).
+fn is_media_part(name: &str) -> bool {
+    let mut pieces = name.rsplit('.');
+    let _extension = pieces.next();
+    pieces.next().is_some_and(|piece| {
+        piece
+            .strip_prefix("part")
+            .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_media_part;
+
+    #[test]
+    fn media_parts_are_recognized() {
+        assert!(is_media_part("Clip.part1.mp4"));
+        assert!(is_media_part("A.b.part12.m4a"));
+        assert!(!is_media_part("Clip.mp4"));
+        assert!(!is_media_part("Clip.part.mp4"));
+        assert!(!is_media_part("part1"));
     }
 }

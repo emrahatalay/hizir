@@ -1,7 +1,58 @@
 {
-  "extName": { "message": "Hızır" },
-  "extDescription": { "message": "Tarayıcı indirmelerini Hızır indirme yöneticisine gönderir." },
-  "menuDownload": { "message": "Hızır ile indir" },
-  "actionOn": { "message": "Hızır: indirmeler yakalanıyor (duraklatmak için tıkla)" },
-  "actionOff": { "message": "Hızır: duraklatıldı (sürdürmek için tıkla)" }
+  "extName": {
+    "message": "Hızır"
+  },
+  "extDescription": {
+    "message": "Tarayıcı indirmelerini Hızır indirme yöneticisine gönderir."
+  },
+  "menuDownload": {
+    "message": "Hızır ile indir"
+  },
+  "actionOn": {
+    "message": "Hızır: indirmeler yakalanıyor (duraklatmak için tıkla)"
+  },
+  "actionOff": {
+    "message": "Hızır: duraklatıldı (sürdürmek için tıkla)"
+  },
+  "mediaButton": {
+    "message": "Hızır ile indir"
+  },
+  "mediaLoading": {
+    "message": "Kaliteler yükleniyor…"
+  },
+  "mediaStarting": {
+    "message": "Başlatılıyor…"
+  },
+  "mediaStarted": {
+    "message": "İndirme Hızır'da başladı"
+  },
+  "mediaNone": {
+    "message": "İndirilebilir medya bulunamadı"
+  },
+  "mediaFailed": {
+    "message": "Başlatılamadı: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "mediaAudio": {
+    "message": "Yalnızca ses"
+  },
+  "mediaNeedsFfmpeg": {
+    "message": "ffmpeg gerekli"
+  },
+  "mediaUnavailable": {
+    "message": "Kullanılamıyor"
+  },
+  "mediaNeedsYtdlp": {
+    "message": "Bu site için yt-dlp gerekli"
+  },
+  "mediaLive": {
+    "message": "Canlı yayınlar indirilemez"
+  },
+  "mediaDrm": {
+    "message": "Bu içerik DRM korumalı, indirilemez"
+  }
 }

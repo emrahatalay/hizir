@@ -292,6 +292,58 @@ impl Engine {
         self.inner.settings()
     }
 
+    /// The current view of one download, finished ones included.
+    pub async fn view(&self, id: DownloadId) -> Result<Option<DownloadView>, EngineError> {
+        let live = self.inner.lock().entries.get(&id).map(|entry| {
+            let mut view = entry.record.view();
+            if let Some(run) = &entry.run {
+                view.downloaded = run.shared.downloaded.load(Ordering::Relaxed);
+            }
+            view
+        });
+        match live {
+            Some(view) => Ok(Some(view)),
+            None => Ok(self
+                .inner
+                .deps
+                .store
+                .load(id)
+                .await?
+                .map(|record| record.view())),
+        }
+    }
+
+    /// The folder a file of this name goes to with the current settings (category subfolder).
+    pub fn directory_for(&self, file_name: &str) -> PathBuf {
+        self.inner.directory_for(&self.inner.settings(), file_name)
+    }
+
+    /// Points a completed download at a different file in its folder (the combined output
+    /// of a media job), so the list shows the final file.
+    pub async fn adopt_output(
+        &self,
+        id: DownloadId,
+        file_name: String,
+        size: u64,
+    ) -> Result<(), EngineError> {
+        if self.inner.lock().entries.contains_key(&id) {
+            return Err(EngineError::InvalidInput("download is not finished".into()));
+        }
+        let mut record = self
+            .inner
+            .deps
+            .store
+            .load(id)
+            .await?
+            .ok_or(EngineError::NotFound(id))?;
+        record.file_name = Some(file_name);
+        record.size = Some(size);
+        record.downloaded = size;
+        self.inner.deps.store.update(&record).await?;
+        self.inner.emit(&LifecycleEvent::Upserted(record.view()));
+        Ok(())
+    }
+
     pub async fn update_settings(&self, settings: Settings) -> Result<Settings, EngineError> {
         let settings = settings.normalized();
         self.inner.deps.store.save_settings(&settings).await?;
@@ -343,6 +395,15 @@ impl Inner {
         settings.language.unwrap_or(self.deps.system_language)
     }
 
+    fn directory_for(&self, settings: &Settings, file_name: &str) -> PathBuf {
+        let mut directory = PathBuf::from(&settings.download_dir);
+        if settings.categorize {
+            directory
+                .push(Category::from_file_name(file_name).folder_name(self.language(settings)));
+        }
+        directory
+    }
+
     fn new_record(&self, new: NewDownload) -> Result<DownloadRecord, EngineError> {
         let primary = new
             .sources
@@ -356,15 +417,10 @@ impl Inner {
         let settings = self.settings();
         let file_name = new.file_name.as_deref().map(sanitize);
         let directory = new.directory.unwrap_or_else(|| {
-            let mut directory = PathBuf::from(&settings.download_dir);
-            if settings.categorize {
-                let name = file_name
-                    .clone()
-                    .unwrap_or_else(|| file_name_from_url(primary));
-                directory
-                    .push(Category::from_file_name(&name).folder_name(self.language(&settings)));
-            }
-            directory
+            let name = file_name
+                .clone()
+                .unwrap_or_else(|| file_name_from_url(primary));
+            self.directory_for(&settings, &name)
         });
         let state = if new.start_paused {
             DownloadState::Paused

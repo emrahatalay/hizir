@@ -9,8 +9,15 @@
 //! - `drop_after=N&drops=K`: the first K responses abort after N bytes.
 //! - `throttle=K`: the first K requests get `429`.
 //! - `rate=B`: cap every response (connection) at B bytes per second.
+//!
+//! Media routes split the same generated content of `{size}` bytes into `{count}` segments,
+//! so a downloaded stream must hash to `expected_sha256(size, 0)`:
+//! - `/slice/{size}/{start}/{end}/{name}`: bytes `[start, end)` as a file of their own.
+//! - `/hls/{size}/{count}/master.m3u8` and `/hls/{size}/{count}/media.m3u8`.
+//! - `/dash/{size}/{count}/manifest.mpd`: one representation `v`, first slice as init.
 
 use std::{
+    fmt::Write as _,
     net::SocketAddr,
     sync::{
         Arc,
@@ -73,6 +80,9 @@ impl TestServer {
         let state = Arc::new(ServerState::default());
         let app = Router::new()
             .route("/files/{size}/{name}", get(serve))
+            .route("/slice/{size}/{start}/{end}/{name}", get(serve_slice))
+            .route("/hls/{size}/{count}/{name}", get(serve_hls))
+            .route("/dash/{size}/{count}/manifest.mpd", get(serve_dash))
             .with_state(Arc::clone(&state));
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -96,6 +106,11 @@ impl TestServer {
             self.address
         ))
         .unwrap_or_else(|_| unreachable_url())
+    }
+
+    /// URL of a media route, e.g. `server.media_url("/hls/1048576/5/master.m3u8")`.
+    pub fn media_url(&self, path: &str) -> Url {
+        Url::parse(&format!("http://{}{path}", self.address)).unwrap_or_else(|_| unreachable_url())
     }
 
     /// Changes the content and `ETag` of every file.
@@ -265,4 +280,92 @@ fn body(start: u64, end: u64, version: u64, abort_after: Option<u64>, rate: Opti
         Some((Ok(Bytes::from(buffer)), offset + length as u64))
     });
     Body::from_stream(chunks)
+}
+
+/// `[start, end)` of every segment when `size` bytes are cut into `count` uneven pieces.
+fn segments(size: u64, count: u64) -> Vec<(u64, u64)> {
+    let count = count.max(1);
+    (0..count)
+        .map(|index| (size * index / count, size * (index + 1) / count))
+        .collect()
+}
+
+async fn serve_slice(
+    State(state): State<Arc<ServerState>>,
+    Path((_size, start, end, _name)): Path<(u64, u64, u64, String)>,
+    headers: HeaderMap,
+) -> Response {
+    state.requests.fetch_add(1, Ordering::SeqCst);
+    let length = end.saturating_sub(start);
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|value| parse_range(value, length));
+    let (from, to, code) = match range {
+        Some(Ok((from, to))) => (from, to, StatusCode::PARTIAL_CONTENT),
+        Some(Err(())) => return status(StatusCode::RANGE_NOT_SATISFIABLE),
+        None => (0, length, StatusCode::OK),
+    };
+    let mut response = Response::new(body(start + from, start + to, 0, None, None));
+    *response.status_mut() = code;
+    let response_headers = response.headers_mut();
+    insert(
+        response_headers,
+        header::CONTENT_LENGTH,
+        &(to - from).to_string(),
+    );
+    insert(response_headers, header::ACCEPT_RANGES, "bytes");
+    if code == StatusCode::PARTIAL_CONTENT {
+        let value = format!("bytes {from}-{}/{length}", to.saturating_sub(1));
+        insert(response_headers, header::CONTENT_RANGE, &value);
+    }
+    response
+}
+
+async fn serve_hls(Path((size, count, name)): Path<(u64, u64, String)>) -> Response {
+    let text = match name.as_str() {
+        "master.m3u8" => "#EXTM3U\n\
+             #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n\
+             media.m3u8\n"
+            .to_string(),
+        "media.m3u8" => {
+            let mut text = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n");
+            for (index, (start, end)) in segments(size, count).into_iter().enumerate() {
+                let _ = write!(
+                    text,
+                    "#EXTINF:4.0,\n/slice/{size}/{start}/{end}/segment{index}.ts\n"
+                );
+            }
+            text.push_str("#EXT-X-ENDLIST\n");
+            text
+        }
+        _ => return status(StatusCode::NOT_FOUND),
+    };
+    playlist(text, "application/vnd.apple.mpegurl")
+}
+
+async fn serve_dash(Path((size, count)): Path<(u64, u64)>) -> Response {
+    let mut slices = segments(size, count + 1).into_iter();
+    let (init_start, init_end) = slices.next().unwrap_or((0, 0));
+    let mut list =
+        format!("<Initialization sourceURL=\"/slice/{size}/{init_start}/{init_end}/init.mp4\"/>");
+    for (index, (start, end)) in slices.enumerate() {
+        let _ = write!(
+            list,
+            "<SegmentURL media=\"/slice/{size}/{start}/{end}/{index}.m4s\"/>"
+        );
+    }
+    let text = format!(
+        "<?xml version=\"1.0\"?>\
+         <MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" mediaPresentationDuration=\"PT20S\">\
+         <Period><AdaptationSet mimeType=\"video/mp4\" codecs=\"avc1.64001f\">\
+         <Representation id=\"v\" bandwidth=\"1000000\" width=\"640\" height=\"360\">\
+         <SegmentList>{list}</SegmentList></Representation></AdaptationSet></Period></MPD>"
+    );
+    playlist(text, "application/dash+xml")
+}
+
+fn playlist(text: String, content_type: &str) -> Response {
+    let mut response = Response::new(Body::from(text));
+    insert(response.headers_mut(), header::CONTENT_TYPE, content_type);
+    response
 }

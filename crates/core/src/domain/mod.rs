@@ -4,6 +4,7 @@ mod category;
 mod download;
 mod error;
 mod events;
+mod media;
 mod range;
 mod settings;
 mod source;
@@ -16,6 +17,10 @@ pub use download::{
 };
 pub use error::{EngineError, FailureReason, FetchError, StorageError, StoreError};
 pub use events::{LifecycleEvent, ProgressPatch};
+pub use media::{
+    ChoiceKind, ChoiceNote, MediaChoice, MediaError, MediaInfo, MediaJob, MediaKind, MediaOption,
+    MediaPlan, MediaQuery, MediaStream, ResolvedMedia,
+};
 pub use range::{ByteRange, UNBOUNDED};
 pub use settings::{Language, MINUTES_PER_DAY, QueueWindow, Settings, Theme};
 pub use source::{Header, RemoteMeta, SourceRequest, Validator};
