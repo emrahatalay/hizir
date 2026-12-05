@@ -27,7 +27,8 @@ pub use media::{
 };
 pub use range::{ByteRange, UNBOUNDED};
 pub use settings::{
-    CustomCategory, EVERY_DAY, Language, MINUTES_PER_DAY, Queue, QueueWindow, Settings, Theme,
+    CustomCategory, EVERY_DAY, Language, MINUTES_PER_DAY, Queue, QueueWindow, Settings, SiteLogin,
+    Theme, VirusScan,
 };
 pub use source::{Header, RemoteMeta, SourceRequest, Validator};
 pub use state::{DownloadEvent, DownloadState, InvalidTransition};

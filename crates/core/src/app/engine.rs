@@ -189,7 +189,7 @@ impl Engine {
         let meta = fetcher
             .probe(&SourceRequest {
                 url: primary.clone(),
-                headers: new.headers.clone(),
+                headers: self.inner.settings().headers_for(primary, &new.headers),
             })
             .await
             .map_err(|error| EngineError::InvalidInput(error.to_string()))?;

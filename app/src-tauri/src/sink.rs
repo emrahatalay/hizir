@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use hizir_core::{
     app::Engine,
-    domain::{DownloadState, Language, LifecycleEvent, ProgressPatch},
+    domain::{DownloadState, DownloadView, Language, LifecycleEvent, ProgressPatch, VirusScan},
     ports::EventSink,
 };
 use tauri::{AppHandle, Emitter, Manager};
@@ -64,6 +64,36 @@ impl TauriSink {
         self.notify(i18n::strings(self.language()).merge_failed, output_name);
     }
 
+    /// Runs the virus checker on a finished file in the background; warns when it complains.
+    fn scan(&self, view: &DownloadView) {
+        let Some(scan) = self
+            .engine
+            .get()
+            .map(|engine| engine.settings().virus_scan)
+            .filter(VirusScan::is_active)
+        else {
+            return;
+        };
+        let Some(name) = view.file_name.clone() else {
+            return;
+        };
+        let path = std::path::Path::new(&view.directory).join(&name);
+        let arguments = scan.arguments_for(&path.to_string_lossy());
+        let strings = i18n::strings(self.language());
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let title = match system::scan_file(&scan.program, &arguments) {
+                Ok(true) => return,
+                Ok(false) => strings.scan_warning,
+                Err(error) => {
+                    tracing::warn!(%error, program = %scan.program, "virus scan did not start");
+                    strings.scan_failed
+                }
+            };
+            let _ = app.notification().builder().title(title).body(&name).show();
+        });
+    }
+
     fn power_off_now(&self) {
         let Some(engine) = self.engine.get().cloned() else {
             return;
@@ -116,6 +146,7 @@ impl EventSink for TauriSink {
                     DownloadState::Completed if is_media_part(name) => {}
                     DownloadState::Completed => {
                         self.notify(strings.completed, name);
+                        self.scan(view);
                         if self.after_done.run(&self.app, view) {
                             self.power_off_now();
                         }

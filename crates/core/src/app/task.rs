@@ -187,12 +187,13 @@ async fn prepare(
     let fetcher = inner.deps.fetchers.find(&primary).ok_or_else(|| {
         PrepareError::Failed(FailureReason::Unsupported(primary.scheme().to_owned()))
     })?;
+    let settings = inner.settings();
     let mut sources: Vec<SourceRequest> = record
         .sources
         .iter()
         .map(|url| SourceRequest {
             url: url.clone(),
-            headers: record.headers.clone(),
+            headers: settings.headers_for(url, &record.headers),
         })
         .collect();
     let retries = inner.settings().max_retries;

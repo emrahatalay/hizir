@@ -63,6 +63,21 @@ export const tr: Record<MessageKey, string> = {
   "settings.maxPerHost": "Sunucu başına en fazla bağlantı",
   "settings.maxConcurrent": "Aynı anda indirme sayısı",
   "settings.speedLimit": "Genel hız sınırı (KB/sn, boş = sınırsız)",
+  "settings.logins": "Site girişleri",
+  "settings.logins.note":
+    "Bu sitelerden (ve alt alan adlarından) indirirken kullanıcı adı ve parola HTTP Basic ile gönderilir.",
+  "logins.host": "Site (ör. dosyalar.ornek.com)",
+  "logins.username": "Kullanıcı adı",
+  "logins.password": "Parola",
+  "logins.add": "Site ekle",
+  "logins.remove": "Siteyi kaldır",
+  "settings.virusScan": "Virüs taraması",
+  "settings.virusScan.enabled": "Biten her dosyayı tara",
+  "settings.virusScan.program": "Tarayıcı programı",
+  "settings.virusScan.programHint": "ör. /opt/homebrew/bin/clamscan",
+  "settings.virusScan.arguments": "Parametreler",
+  "settings.virusScan.note":
+    "{file} dosyanın yolu ile değiştirilir; yoksa yol sona eklenir. Program sıfırdan farklı bir kodla çıkarsa bildirim gösterilir.",
   "settings.hourlyQuota": "Saatlik indirme kotası (MB, boş = sınırsız)",
   "settings.hourlyQuota.note":
     "Kota dolunca indirmeler saatin sonuna kadar çok yavaş (1 KB/sn) devam eder.",

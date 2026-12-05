@@ -6,6 +6,7 @@
   import Toggle from "../atoms/Toggle.svelte";
   import FormField from "../molecules/FormField.svelte";
   import SegmentedControl from "../molecules/SegmentedControl.svelte";
+  import SiteLoginList from "./SiteLoginList.svelte";
   import { api } from "../api/client";
   import type { Settings } from "../api/bindings/Settings";
   import type { Theme } from "../api/bindings/Theme";
@@ -66,6 +67,10 @@
     }, 400);
     return () => clearTimeout(timer);
   });
+
+  async function chooseScanner(): Promise<void> {
+    draft.virusScan.program = (await api.pickFile()) ?? draft.virusScan.program;
+  }
 
   async function chooseFolder(): Promise<void> {
     draft.downloadDir = (await api.pickFolder()) ?? draft.downloadDir;
@@ -153,6 +158,31 @@
     <Toggle bind:checked={draft.captureBrowser} label={t("settings.browser")} />
     <Toggle bind:checked={draft.confirmDownloads} label={t("settings.confirmDownloads")} />
     <Toggle bind:checked={draft.showProgressWindow} label={t("settings.progressWindow")} />
+  </section>
+
+  <section>
+    <h2>{t("settings.logins")}</h2>
+    <p class="note">{t("settings.logins.note")}</p>
+    <SiteLoginList bind:logins={draft.siteLogins} />
+  </section>
+
+  <section>
+    <h2>{t("settings.virusScan")}</h2>
+    <Toggle bind:checked={draft.virusScan.enabled} label={t("settings.virusScan.enabled")} />
+    <FormField label={t("settings.virusScan.program")}>
+      <div class="row">
+        <Input
+          bind:value={draft.virusScan.program}
+          placeholder={t("settings.virusScan.programHint")}
+          spellcheck={false}
+        />
+        <Button icon="file" label={t("add.choose")} onclick={chooseScanner} />
+      </div>
+    </FormField>
+    <FormField label={t("settings.virusScan.arguments")}>
+      <Input bind:value={draft.virusScan.arguments} spellcheck={false} />
+    </FormField>
+    <p class="note">{t("settings.virusScan.note")}</p>
   </section>
 </div>
 

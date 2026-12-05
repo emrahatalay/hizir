@@ -4,7 +4,9 @@ import type { CustomCategory } from "./CustomCategory";
 import type { Language } from "./Language";
 import type { Queue } from "./Queue";
 import type { QueueWindow } from "./QueueWindow";
+import type { SiteLogin } from "./SiteLogin";
 import type { Theme } from "./Theme";
+import type { VirusScan } from "./VirusScan";
 
 export type Settings = { theme: Theme, 
 /**
@@ -42,4 +44,4 @@ categories: Array<CustomCategory>,
 /**
  * Extra queues; the main queue (id 0) is always there.
  */
-queues: Array<Queue>, };
+queues: Array<Queue>, virusScan: VirusScan, siteLogins: Array<SiteLogin>, };

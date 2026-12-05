@@ -61,6 +61,21 @@ export const en = {
   "settings.maxPerHost": "Maximum connections per server",
   "settings.maxConcurrent": "Simultaneous downloads",
   "settings.speedLimit": "Global speed limit (KB/s, empty = unlimited)",
+  "settings.logins": "Site logins",
+  "settings.logins.note":
+    "When downloading from these sites (and their subdomains), the user name and password are sent with HTTP Basic.",
+  "logins.host": "Site (e.g. files.example.com)",
+  "logins.username": "User name",
+  "logins.password": "Password",
+  "logins.add": "Add site",
+  "logins.remove": "Remove site",
+  "settings.virusScan": "Virus scan",
+  "settings.virusScan.enabled": "Scan every finished file",
+  "settings.virusScan.program": "Scanner program",
+  "settings.virusScan.programHint": "e.g. /opt/homebrew/bin/clamscan",
+  "settings.virusScan.arguments": "Arguments",
+  "settings.virusScan.note":
+    "{file} is replaced by the file's path; without it the path goes at the end. A notification is shown when the program exits with a non-zero code.",
   "settings.hourlyQuota": "Hourly download quota (MB, empty = unlimited)",
   "settings.hourlyQuota.note":
     "Once the quota is used up, downloads crawl (1 KB/s) until the hour is over.",

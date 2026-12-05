@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::Connections;
+use url::Url;
+
+use super::{Connections, Header};
 
 /// Time window in which a queue may run (local time, minutes since midnight), on the chosen
 /// weekdays. `start > stop` means the window crosses midnight (e.g. 23:00–07:00); the hours
@@ -96,6 +98,137 @@ impl Language {
     }
 }
 
+/// A program run on every finished file (IDM's "virus checker").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct VirusScan {
+    pub enabled: bool,
+    pub program: String,
+    /// `{file}` is replaced by the file's path; without it the path is added at the end.
+    pub arguments: String,
+}
+
+impl Default for VirusScan {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            program: String::new(),
+            arguments: FILE_PLACEHOLDER.to_owned(),
+        }
+    }
+}
+
+const FILE_PLACEHOLDER: &str = "{file}";
+
+impl VirusScan {
+    /// The arguments for one file. Double quotes group words; the path is always one argument.
+    pub fn arguments_for(&self, file: &str) -> Vec<String> {
+        let mut arguments = split_arguments(&self.arguments);
+        let mut found = false;
+        for argument in &mut arguments {
+            if argument.contains(FILE_PLACEHOLDER) {
+                *argument = argument.replace(FILE_PLACEHOLDER, file);
+                found = true;
+            }
+        }
+        if !found {
+            arguments.push(file.to_owned());
+        }
+        arguments
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.enabled && !self.program.trim().is_empty()
+    }
+}
+
+fn split_arguments(line: &str) -> Vec<String> {
+    let mut arguments = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    for character in line.chars() {
+        match character {
+            '"' => {
+                quoted = !quoted;
+                started = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if started {
+                    arguments.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            c => {
+                current.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        arguments.push(current);
+    }
+    arguments
+}
+
+/// A user name and password for a site: sent as HTTP Basic authentication to it and its
+/// subdomains, unless the download already brings its own `Authorization`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SiteLogin {
+    pub host: String,
+    pub username: String,
+    pub password: String,
+}
+
+impl SiteLogin {
+    pub fn matches(&self, host: &str) -> bool {
+        let site = self
+            .host
+            .trim()
+            .trim_start_matches("*.")
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        let host = host.to_ascii_lowercase();
+        !site.is_empty()
+            && (host == site
+                || host
+                    .strip_suffix(&site)
+                    .is_some_and(|rest| rest.ends_with('.')))
+    }
+
+    fn authorization(&self) -> Header {
+        Header {
+            name: "Authorization".to_owned(),
+            value: format!(
+                "Basic {}",
+                base64(format!("{}:{}", self.username, self.password).as_bytes())
+            ),
+        }
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, byte)| n | u32::from(*byte) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// A user-defined category: files with these extensions, or from these sites, are listed
 /// under it and saved to its folder.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -184,6 +317,8 @@ pub struct Settings {
     pub categories: Vec<CustomCategory>,
     /// Extra queues; the main queue (id 0) is always there.
     pub queues: Vec<Queue>,
+    pub virus_scan: VirusScan,
+    pub site_logins: Vec<SiteLogin>,
 }
 
 impl Default for Settings {
@@ -208,11 +343,28 @@ impl Default for Settings {
             show_progress_window: true,
             categories: Vec::new(),
             queues: Vec::new(),
+            virus_scan: VirusScan::default(),
+            site_logins: Vec::new(),
         }
     }
 }
 
 impl Settings {
+    /// The request headers for a URL: the download's own, plus the site's login if any.
+    pub fn headers_for(&self, url: &Url, headers: &[Header]) -> Vec<Header> {
+        let mut headers = headers.to_vec();
+        let has_auth = headers
+            .iter()
+            .any(|header| header.name.eq_ignore_ascii_case("authorization"));
+        let login = url
+            .host_str()
+            .and_then(|host| self.site_logins.iter().find(|login| login.matches(host)));
+        if let (false, Some(login)) = (has_auth, login) {
+            headers.push(login.authorization());
+        }
+        headers
+    }
+
     /// The first custom category this file belongs to.
     pub fn custom_category(&self, file_name: &str, host: Option<&str>) -> Option<&CustomCategory> {
         self.categories
@@ -338,5 +490,53 @@ mod tests {
         .normalized();
         assert_eq!(settings.connections, Connections::Fixed(32));
         assert_eq!(settings.max_connections, 1);
+    }
+
+    #[test]
+    fn virus_scan_puts_the_file_where_asked() {
+        let scan = VirusScan {
+            enabled: true,
+            program: "clamscan".into(),
+            arguments: r#"--quiet "--log=/tmp/a b.log" {file}"#.into(),
+        };
+        assert_eq!(
+            scan.arguments_for("/d/x y.zip"),
+            ["--quiet", "--log=/tmp/a b.log", "/d/x y.zip"]
+        );
+        let scan = VirusScan {
+            arguments: "-s".into(),
+            ..scan
+        };
+        assert_eq!(scan.arguments_for("/f"), ["-s", "/f"]);
+        assert!(!VirusScan::default().is_active());
+    }
+
+    #[test]
+    fn site_login_adds_basic_auth_for_the_site_only() {
+        let settings = Settings {
+            site_logins: vec![SiteLogin {
+                host: "files.example.com".into(),
+                username: "Aladdin".into(),
+                password: "open sesame".into(),
+            }],
+            ..Settings::default()
+        };
+        let url = |s: &str| Url::parse(s).unwrap();
+        let headers = settings.headers_for(&url("https://cdn.files.example.com/a"), &[]);
+        assert_eq!(headers[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert_eq!(
+            settings.headers_for(&url("https://badfiles.example.com/"), &[]),
+            Vec::new()
+        );
+        let own = [Header {
+            name: "authorization".into(),
+            value: "Bearer x".into(),
+        }];
+        assert_eq!(
+            settings.headers_for(&url("https://files.example.com/"), &own),
+            own
+        );
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"a"), "YQ==");
     }
 }

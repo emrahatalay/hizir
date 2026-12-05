@@ -69,6 +69,10 @@ export const api = {
     const selected = await openDialog({ directory: true, multiple: false });
     return typeof selected === "string" ? selected : null;
   },
+  pickFile: async (): Promise<string | null> => {
+    const selected = await openDialog({ directory: false, multiple: false });
+    return typeof selected === "string" ? selected : null;
+  },
   openFile: (path: string) => openPath(path),
   /** Drags finished files out of the window (to Finder, the desktop, a mail...). */
   dragFiles: (paths: string[], icon: string) =>

@@ -18,6 +18,12 @@ let settings: Settings = {
   maxConcurrent: 3,
   globalSpeedLimit: null,
   hourlyQuota: 1024 * 1024 * 1024,
+  virusScan: {
+    enabled: true,
+    program: "/opt/homebrew/bin/clamscan",
+    arguments: "--no-summary {file}",
+  },
+  siteLogins: [{ host: "files.example.com", username: "emre", password: "secret" }],
   categorize: true,
   queueWindow: null,
   shutdownWhenDone: false,

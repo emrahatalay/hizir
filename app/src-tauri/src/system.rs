@@ -38,3 +38,17 @@ pub fn play_done_sound() {
         tracing::debug!(%error, "done sound unavailable");
     }
 }
+
+/// Runs the user's virus checker on a finished file and waits for it. `Ok(false)` when the
+/// program reported a problem (non-zero exit).
+pub fn scan_file(program: &str, arguments: &[String]) -> std::io::Result<bool> {
+    let mut command = Command::new(program.trim());
+    command.args(arguments);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    Ok(command.status()?.success())
+}

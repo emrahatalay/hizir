@@ -9,6 +9,8 @@ pub struct Strings {
     pub completed: &'static str,
     pub failed: &'static str,
     pub merge_failed: &'static str,
+    pub scan_warning: &'static str,
+    pub scan_failed: &'static str,
 }
 
 pub const fn strings(language: Language) -> &'static Strings {
@@ -20,6 +22,8 @@ pub const fn strings(language: Language) -> &'static Strings {
             completed: "İndirme tamamlandı",
             failed: "İndirme başarısız",
             merge_failed: "Video ve ses birleştirilemedi; parçalar klasörde duruyor",
+            scan_warning: "Virüs taraması bu dosyada sorun bildirdi",
+            scan_failed: "Virüs tarayıcı çalıştırılamadı",
         },
         Language::En => &Strings {
             open: "Open Hızır",
@@ -28,6 +32,8 @@ pub const fn strings(language: Language) -> &'static Strings {
             completed: "Download complete",
             failed: "Download failed",
             merge_failed: "Could not combine video and audio; the parts are in the folder",
+            scan_warning: "The virus scan reported a problem with this file",
+            scan_failed: "Could not run the virus scanner",
         },
     }
 }
