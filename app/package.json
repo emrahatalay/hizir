@@ -2,6 +2,13 @@
   "name": "hizir-app",
   "private": true,
   "version": "0.1.0",
+  "description": "Hızır: fast, open source download manager (desktop UI)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/emrahatalay/hizir.git",
+    "directory": "app"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

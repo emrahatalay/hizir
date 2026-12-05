@@ -1,0 +1,28 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15, Windows 11, Ubuntu 24.04…
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser (if the extension is involved)
+      placeholder: Chrome 131, Firefox 133, Zen…
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Run the app with `RUST_LOG=hizir=debug` for more detail. Remove cookies and private URLs.

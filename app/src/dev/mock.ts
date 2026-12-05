@@ -35,7 +35,7 @@ let settings: Settings = {
   categories: [
     {
       id: "c1",
-      name: "Disk imajları",
+      name: "Disk images",
       extensions: ["iso", "img"],
       hosts: [],
       directory: null,
@@ -44,7 +44,7 @@ let settings: Settings = {
   queues: [
     {
       id: 1,
-      name: "Gece",
+      name: "Night",
       maxConcurrent: 2,
       window: { startMinute: 23 * 60, stopMinute: 7 * 60, days: 0x7f },
     },
@@ -125,16 +125,16 @@ mockIPC(
         return 7;
       case "get_links":
         return {
-          title: "Örnek indirme sayfası",
+          title: "Example download page",
           pageUrl: "https://example.com/downloads",
           links: [
-            { url: "https://example.com/files/setup-2.4.dmg", text: "macOS sürümü" },
-            { url: "https://example.com/files/setup-2.4.exe", text: "Windows sürümü" },
-            { url: "https://example.com/files/manual.pdf", text: "Kullanım kılavuzu" },
-            { url: "https://example.com/files/source.tar.gz", text: "Kaynak kod" },
-            { url: "https://cdn.example.com/media/intro.mp4", text: "Tanıtım videosu" },
-            { url: "https://cdn.example.com/media/theme.mp3", text: "Müzik" },
-            { url: "https://example.com/files/disk.iso", text: "Kurulum diski" },
+            { url: "https://example.com/files/setup-2.4.dmg", text: "macOS build" },
+            { url: "https://example.com/files/setup-2.4.exe", text: "Windows build" },
+            { url: "https://example.com/files/manual.pdf", text: "User manual" },
+            { url: "https://example.com/files/source.tar.gz", text: "Source code" },
+            { url: "https://cdn.example.com/media/intro.mp4", text: "Intro video" },
+            { url: "https://cdn.example.com/media/theme.mp3", text: "Theme music" },
+            { url: "https://example.com/files/disk.iso", text: "Install disk" },
             { url: "https://example.com/about", text: "Hakkında" },
             { url: "https://example.com/blog/index.php", text: "Blog" },
           ],

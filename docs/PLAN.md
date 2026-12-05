@@ -183,7 +183,7 @@ Faz 3 için sadece genişleme noktası: `Fetcher` kaydı şemaya göre (`Fetcher
 
 ## 9. Onayını istediğim kararlar
 
-1. **Konum:** `/Users/emrah/sources/repos/hizir` (bu planın bulunduğu yer). `git init` yapılsın mı, bir GitHub uzak deposu var mı? CI'ın gerçekten koşması için gerekir.
+1. **Konum:** depo kökü (bu planın bulunduğu yer). `git init` yapılsın mı, bir GitHub uzak deposu var mı? CI'ın gerçekten koşması için gerekir.
 2. **Teknoloji sapmaları** (Bölüm 5'teki kalın satırlar): `async-trait`, reqwest `hickory-dns`, `fs4`, `tauri-specta`, `SetFileValidData` kullanılmaması.
 3. **Checksum yaklaşımı:** sıralı hash task'ı (sayfa önbelleğinden okuma) kabul mü?
 4. **Veritabanı şeması** (geri dönüşü zor): `downloads`, `segments`, `settings` (anahtar-değer) tabloları + `PRAGMA user_version` ile basit migration. Taslak M4 başında ayrıca gösterilecek.

@@ -5,3 +5,11 @@ dist/
 *.db
 *.db-wal
 *.db-shm
+
+# Local tooling and secrets
+.claude/
+.env
+.env.*
+*.pem
+*.p12
+*.crx
