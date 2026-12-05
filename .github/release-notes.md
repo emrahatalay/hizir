@@ -8,6 +8,11 @@
 | Linux (x64) | `hizir-*-linux-x64.AppImage`, `.deb` or `.rpm` |
 | Browser extension | `hizir-extension-*.zip` (Chrome, Edge, Brave, Firefox, Zen) |
 
+**Automatic updates:** from 0.1.2 on, Hızır updates itself (Settings → Updates). It installs a
+new version while nothing is downloading and the window is closed. On Linux only the AppImage
+updates itself; `.deb` and `.rpm` users install new versions by hand. Coming from 0.1.1 or
+earlier, install this version by hand once.
+
 **The builds are not code-signed yet.**
 
 - **macOS:** if the system says the app is damaged or from an unidentified developer, move it to
