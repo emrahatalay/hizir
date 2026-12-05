@@ -61,6 +61,13 @@ export const en = {
   "settings.maxPerHost": "Maximum connections per server",
   "settings.maxConcurrent": "Simultaneous downloads",
   "settings.speedLimit": "Global speed limit (KB/s, empty = unlimited)",
+  "settings.hourlyQuota": "Hourly download quota (MB, empty = unlimited)",
+  "settings.hourlyQuota.note":
+    "Once the quota is used up, downloads crawl (1 KB/s) until the hour is over.",
+  "quota.title": "Hourly quota",
+  "quota.hint": "Downloaded during this hour",
+  "quota.resets": "Resets in {minutes} min",
+  "quota.full": "Quota used up, resumes in {minutes} min",
   "settings.retries": "Retries on error",
   "settings.queue": "Queue schedule",
   "settings.queueWindow": "Only download between",

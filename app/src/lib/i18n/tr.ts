@@ -63,6 +63,13 @@ export const tr: Record<MessageKey, string> = {
   "settings.maxPerHost": "Sunucu başına en fazla bağlantı",
   "settings.maxConcurrent": "Aynı anda indirme sayısı",
   "settings.speedLimit": "Genel hız sınırı (KB/sn, boş = sınırsız)",
+  "settings.hourlyQuota": "Saatlik indirme kotası (MB, boş = sınırsız)",
+  "settings.hourlyQuota.note":
+    "Kota dolunca indirmeler saatin sonuna kadar çok yavaş (1 KB/sn) devam eder.",
+  "quota.title": "Saatlik kota",
+  "quota.hint": "Bu saat içinde indirilen miktar",
+  "quota.resets": "{minutes} dk sonra sıfırlanır",
+  "quota.full": "Kota doldu, {minutes} dk sonra devam",
   "settings.retries": "Hata durumunda yeniden deneme",
   "settings.queue": "Kuyruk zamanlaması",
   "settings.queueWindow": "Yalnızca şu saatler arasında indir",

@@ -17,6 +17,7 @@ let settings: Settings = {
   maxPerHost: 16,
   maxConcurrent: 3,
   globalSpeedLimit: null,
+  hourlyQuota: 1024 * 1024 * 1024,
   categorize: true,
   queueWindow: null,
   shutdownWhenDone: false,
@@ -98,6 +99,13 @@ mockIPC(
         return settings;
       case "resize_window":
         return null;
+      case "download_quota":
+        return {
+          limit: settings.hourlyQuota,
+          used: 742 * 1024 * 1024,
+          resetsIn: 23 * 60,
+          exhausted: false,
+        };
       case "download_details":
         return details((args as { id: number }).id);
       case "get_after_done":

@@ -80,3 +80,18 @@ pub struct DownloadDetails {
     pub segments: Vec<SegmentView>,
     pub connections: Vec<ConnectionView>,
 }
+
+/// Bytes used from the hourly quota.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct QuotaStatus {
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub limit: Option<u64>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub used: u64,
+    /// Seconds until the hour is over; `None` before the first byte.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub resets_in: Option<u64>,
+    pub exhausted: bool,
+}

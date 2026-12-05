@@ -20,6 +20,10 @@ maxConnections: number,
  */
 maxPerHost: number, maxConcurrent: number, globalSpeedLimit: number | null, 
 /**
+ * Bytes per hour; once used up, downloads crawl until the hour is over.
+ */
+hourlyQuota: number | null, 
+/**
  * Put files into subfolders by type.
  */
 categorize: boolean, queueWindow: QueueWindow | null, shutdownWhenDone: boolean, maxRetries: number, captureBrowser: boolean, proxy: string | null, 

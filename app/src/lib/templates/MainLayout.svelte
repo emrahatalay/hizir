@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import Icon, { type IconName } from "../atoms/Icon.svelte";
   import { t, type MessageKey } from "../i18n/index.svelte";
+  import QuotaMeter from "../molecules/QuotaMeter.svelte";
   import DownloadSidebar from "../organisms/DownloadSidebar.svelte";
   import { downloads } from "../stores/downloads.svelte";
   import { ui, type Page } from "../stores/ui.svelte";
@@ -32,6 +33,7 @@
     {/each}
     <hr />
     <DownloadSidebar />
+    <QuotaMeter />
   </nav>
   <main>{@render children()}</main>
 </div>

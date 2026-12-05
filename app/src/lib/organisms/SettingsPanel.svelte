@@ -26,6 +26,9 @@
   let limitKb = $state(
     draft.globalSpeedLimit ? String(Math.round(draft.globalSpeedLimit / 1024)) : "",
   );
+  let quotaMb = $state(
+    draft.hourlyQuota ? String(Math.round(draft.hourlyQuota / (1024 * 1024))) : "",
+  );
   /** Queues, categories and shutdown are edited elsewhere: take the saved value at save time. */
   function withOthers(next: Settings): Settings {
     const saved = settings.value ?? initial;
@@ -41,12 +44,14 @@
 
   function collect(): Settings {
     const limit = Number.parseInt(limitKb, 10);
+    const quota = Number.parseInt(quotaMb, 10);
     return {
       ...$state.snapshot(draft),
       language: language === "system" ? null : language,
       connections:
         mode === "adaptive" ? { mode: "adaptive" } : { mode: "fixed", count: fixedCount },
       globalSpeedLimit: Number.isFinite(limit) && limit > 0 ? limit * 1024 : null,
+      hourlyQuota: Number.isFinite(quota) && quota > 0 ? quota * 1024 * 1024 : null,
       proxy: draft.proxy?.trim() || null,
     };
   }
@@ -109,6 +114,10 @@
     <FormField label={t("settings.speedLimit")}>
       <Input type="number" min="0" bind:value={limitKb} />
     </FormField>
+    <FormField label={t("settings.hourlyQuota")}>
+      <Input type="number" min="0" bind:value={quotaMb} />
+    </FormField>
+    <p class="note">{t("settings.hourlyQuota.note")}</p>
   </section>
 
   <section>
@@ -186,5 +195,10 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+  }
+  .note {
+    margin: 0;
+    color: var(--color-text-subtle);
+    font-size: 12px;
   }
 </style>

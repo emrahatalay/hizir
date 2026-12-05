@@ -16,6 +16,7 @@ use super::{
     adaptive::AdaptiveController,
     hosts::HostLimiter,
     metrics::SpeedMeter,
+    quota::{self, QuotaMeter},
     registry::FetcherRegistry,
     scheduler,
     task::{self, Outcome, TaskResult, TaskShared, file_name_from_url, sanitize},
@@ -25,8 +26,8 @@ use crate::{
     domain::{
         Category, Checkpoint, Connections, DownloadDetails, DownloadEvent, DownloadId,
         DownloadPreview, DownloadRecord, DownloadState, DownloadView, EngineError, Language,
-        LifecycleEvent, NewDownload, Phase, SegmentView, Settings, SourceRequest, UNBOUNDED,
-        Validator,
+        LifecycleEvent, NewDownload, Phase, QuotaStatus, SegmentView, Settings, SourceRequest,
+        UNBOUNDED, Validator,
     },
     ports::{
         Clock, DigestFactory, EventSink, RateLimiter, RateLimiterFactory, StateStore, Storage,
@@ -71,6 +72,8 @@ pub(crate) struct Run {
     limiter: Arc<dyn RateLimiter>,
     intent: Option<StopIntent>,
     pub meter: SpeedMeter,
+    /// Bytes already counted towards the hourly quota.
+    pub counted: u64,
     pub adaptive: Option<AdaptiveController>,
     /// Last values sent to the UI, for diffing.
     pub sent: tick::Sent,
@@ -86,6 +89,7 @@ pub(crate) struct State {
     pub entries: BTreeMap<DownloadId, Entry>,
     pub settings: Settings,
     pub sink_was_active: bool,
+    pub quota: QuotaMeter,
     queue_busy: bool,
     shutting_down: bool,
 }
@@ -141,6 +145,7 @@ impl Engine {
                 entries,
                 settings,
                 sink_was_active: false,
+                quota: QuotaMeter::default(),
                 queue_busy: false,
                 shutting_down: false,
             }),
@@ -368,6 +373,14 @@ impl Engine {
         }
     }
 
+    /// How much of the hourly quota is used.
+    pub fn quota(&self) -> QuotaStatus {
+        let mut state = self.inner.lock();
+        let limit = state.settings.hourly_quota;
+        let now = self.inner.deps.clock.now();
+        state.quota.status(now, limit)
+    }
+
     /// What each connection is doing and which parts are still missing, for the progress
     /// window. `None` for downloads that are not in memory (finished ones are not).
     pub fn details(&self, id: DownloadId) -> Option<DownloadDetails> {
@@ -447,10 +460,17 @@ impl Engine {
     pub async fn update_settings(&self, settings: Settings) -> Result<Settings, EngineError> {
         let settings = settings.normalized();
         self.inner.deps.store.save_settings(&settings).await?;
-        self.inner
-            .global_limiter
-            .set_rate(settings.global_speed_limit);
-        self.inner.lock().settings = settings.clone();
+        {
+            let mut state = self.inner.lock();
+            let now = self.inner.deps.clock.now();
+            let exhausted = state.quota.exhausted(now, settings.hourly_quota);
+            state.quota.crawling = exhausted;
+            self.inner.global_limiter.set_rate(quota::effective_rate(
+                settings.global_speed_limit,
+                exhausted,
+            ));
+            state.settings = settings.clone();
+        }
         self.inner.schedule().await;
         Ok(settings)
     }
@@ -760,12 +780,14 @@ impl Inner {
                 inner.finish(result).await;
             }
         });
+        let counted = shared.downloaded.load(Ordering::Relaxed);
         entry.run = Some(Run {
             cancel,
             shared,
             limiter,
             intent: None,
             meter: SpeedMeter::default(),
+            counted,
             adaptive,
             sent: tick::Sent::default(),
             handle: Some(handle),

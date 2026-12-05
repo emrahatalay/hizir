@@ -8,6 +8,7 @@ pub mod hosts;
 mod media;
 pub mod metrics;
 pub mod planner;
+mod quota;
 mod registry;
 pub mod scheduler;
 mod table;

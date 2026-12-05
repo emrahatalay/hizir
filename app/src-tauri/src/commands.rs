@@ -4,7 +4,8 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use hizir_core::domain::{
-    DownloadDetails, DownloadId, DownloadPreview, DownloadView, EngineError, NewDownload, Settings,
+    DownloadDetails, DownloadId, DownloadPreview, DownloadView, EngineError, NewDownload,
+    QuotaStatus, Settings,
 };
 use tauri::{AppHandle, State, WebviewWindow};
 
@@ -133,6 +134,12 @@ pub async fn accept_links(
     }
     let _ = window.close();
     Ok(added)
+}
+
+/// How much of the hourly quota is used.
+#[tauri::command]
+pub fn download_quota(state: State<'_, AppState>) -> QuotaStatus {
+    state.engine.quota()
 }
 
 /// Live connection and segment view for the progress window.

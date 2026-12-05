@@ -6,6 +6,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { DownloadDetails } from "./bindings/DownloadDetails";
+import type { QuotaStatus } from "./bindings/QuotaStatus";
 import type { DownloadId } from "./bindings/DownloadId";
 import type { DownloadPreview } from "./bindings/DownloadPreview";
 import type { DownloadView } from "./bindings/DownloadView";
@@ -56,6 +57,7 @@ export const api = {
     startPaused: boolean,
   ) => invoke<number>("accept_links", { id, chosen, directory, queue, startPaused }),
   details: (id: DownloadId) => invoke<DownloadDetails | null>("download_details", { id }),
+  quota: () => invoke<QuotaStatus>("download_quota"),
   getAfterDone: (id: DownloadId) => invoke<AfterDone>("get_after_done", { id }),
   setAfterDone: (ids: DownloadId[], actions: AfterDone) =>
     invoke<void>("set_after_done", { ids, actions }),

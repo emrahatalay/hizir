@@ -12,7 +12,9 @@ mod source;
 mod state;
 
 pub use category::Category;
-pub use details::{ConnectionState, ConnectionView, DownloadDetails, Phase, SegmentView};
+pub use details::{
+    ConnectionState, ConnectionView, DownloadDetails, Phase, QuotaStatus, SegmentView,
+};
 pub use download::{
     Checkpoint, Checksum, Connections, DownloadGroup, DownloadId, DownloadPreview, DownloadRecord,
     DownloadView, HashAlgorithm, NewDownload,

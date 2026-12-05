@@ -166,6 +166,9 @@ pub struct Settings {
     pub max_concurrent: u8,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub global_speed_limit: Option<u64>,
+    /// Bytes per hour; once used up, downloads crawl until the hour is over.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub hourly_quota: Option<u64>,
     /// Put files into subfolders by type.
     pub categorize: bool,
     pub queue_window: Option<QueueWindow>,
@@ -194,6 +197,7 @@ impl Default for Settings {
             max_per_host: 16,
             max_concurrent: 3,
             global_speed_limit: None,
+            hourly_quota: None,
             categorize: true,
             queue_window: None,
             shutdown_when_done: false,
@@ -235,6 +239,7 @@ impl Settings {
             window.stop_minute %= MINUTES_PER_DAY;
             window.days &= EVERY_DAY;
         }
+        self.hourly_quota = self.hourly_quota.filter(|quota| *quota > 0);
         for queue in &mut self.queues {
             queue.max_concurrent = queue.max_concurrent.clamp(1, 32);
         }

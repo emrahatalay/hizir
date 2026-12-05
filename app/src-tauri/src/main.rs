@@ -77,6 +77,7 @@ fn main() {
             commands::close_window,
             commands::resize_window,
             commands::download_details,
+            commands::download_quota,
             commands::set_queue,
             commands::get_links,
             commands::accept_links,

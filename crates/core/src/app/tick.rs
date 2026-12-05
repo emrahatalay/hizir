@@ -12,6 +12,7 @@ use tokio::time::MissedTickBehavior;
 use super::{
     engine::{Inner, State},
     metrics::eta_seconds,
+    quota,
 };
 use crate::domain::{DownloadState, ProgressPatch, UNBOUNDED};
 
@@ -110,6 +111,15 @@ fn on_tick(inner: &Inner, checkpoint: bool) {
             reactivated,
             &mut patches,
         );
+        let limit = state.settings.hourly_quota;
+        let exhausted = state.quota.exhausted(now, limit);
+        if exhausted != state.quota.crawling {
+            state.quota.crawling = exhausted;
+            inner.global_limiter.set_rate(quota::effective_rate(
+                state.settings.global_speed_limit,
+                exhausted,
+            ));
+        }
     }
     if !patches.is_empty() {
         inner.deps.events.progress(&patches);
@@ -130,6 +140,9 @@ fn update_runs(
         };
         let shared = &run.shared;
         let downloaded = shared.downloaded.load(Ordering::Relaxed);
+        // A restart from zero (server without ranges) lowers `downloaded`: nothing to count.
+        state.quota.add(now, downloaded.saturating_sub(run.counted));
+        run.counted = downloaded;
         let speed = run.meter.sample(now, downloaded);
         let throttled = shared.throttled.swap(false, Ordering::AcqRel);
         if let Some(controller) = run.adaptive.as_mut() {
