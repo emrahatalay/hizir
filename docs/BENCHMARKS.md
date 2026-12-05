@@ -29,6 +29,19 @@ grows, so on a 10 s download the ramp-up costs about what the extra connections 
 downloads it keeps climbing past 8. Memory stays flat regardless of file size: no file is ever
 buffered.
 
+## Desktop app memory
+
+macOS, Apple Silicon, release build, `phys_footprint` (see README for the method).
+
+| State | App process | WebKit helper processes |
+|---|---|---|
+| Background (`--hidden`, tray only) | 16 MB | none |
+| Window open, 6 downloads listed | 39 MB | GPU 35 MB, WebContent 71 MB, Networking 6 MB |
+
+Both are inside the spec targets (≤20 MB background, ≤80 MB with the window). Closing the
+window destroys the WebView; the background figure was taken from a `--hidden` start, so the
+"window closed after being open" case has not been measured separately yet.
+
 ## Reproduce
 
 ```bash

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "bun run build && bun scripts/sidecar.ts"
+  },
+  "bundle": {
+    "externalBin": ["binaries/hizir-native-host"]
+  }
+}

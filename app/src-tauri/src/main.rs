@@ -40,7 +40,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let state = composition::build(app.handle())?;
-            ipc::serve(app.handle().clone(), state.engine.clone());
+            ipc::serve(app.handle(), state.engine.clone());
             tray::create(app.handle(), &state)?;
             app.manage(state);
             // `--hidden` starts in the tray only (login items, background measurements).
@@ -87,6 +87,7 @@ fn main() {
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => window::show_main(handle),
+        RunEvent::Exit => ipc::shutdown(),
         _ => {}
     });
 }

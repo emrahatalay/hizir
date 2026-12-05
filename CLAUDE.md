@@ -1,0 +1,47 @@
+# Hızır: proje notları
+
+IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prompt.md`
+(proje dışında), onaylı plan: `docs/PLAN.md`.
+
+## Kurallar
+
+- Paket yöneticisi **bun** (`bun install`, `bun run …`, `bunx`). npm kullanma.
+- Kod yorumları ve hata mesajları **İngilizce**; kullanıcıya görünen metinler i18n üzerinden
+  (`app/src/lib/i18n/{en,tr}.ts`, Rust tarafı `app/src-tauri/src/i18n.rs`). Yeni metin = iki dile de ekle.
+- Arayüz açık ve koyu temayı birlikte destekler: renkleri yalnızca `tokens.css` değişkenleriyle ver.
+- Mimari: hexagonal. `hizir-core` I/O bilmez; adaptörler `hizir-infra`'da, bağlama `app/src-tauri/src/composition.rs`'de.
+- Arayüz Atomic Design: `atoms → molecules → organisms → templates → pages`.
+- Rust tipleri değişince TS tiplerini üret: `cargo test -p hizir-core --features ts`.
+- Bitmeden önce: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace`, `app` içinde `bun run check && bun run lint && bun run test`.
+- `unsafe` yasak; tek istisna `power.rs` (App Nap), SAFETY yorumuyla.
+
+## Karar günlüğü
+
+| Karar | Neden |
+|---|---|
+| reqwest `http1_only` | HTTP/2 tüm segmentleri tek TCP bağlantısında çoğullar, paralel bağlantının kazancı kaybolur. |
+| Tek yazıcı görevi + `pwrite`, önceden ayırma | Birleştirme adımı yok, disk sırası korunur, bellek dosya boyutundan bağımsız. |
+| Merkezi 250 ms tick, kontrol noktası bir sonraki tick'te tek transaction | IPC ve SQLite yükü sabit; snapshot → fsync → persist sırası veri kaybını önler. |
+| `release` artık `fetched`'ı sıfırlamıyor; Range'siz yeniden deneme 0'dan başlar | Uçuştaki kuyruğun yeniden talep edilip dosyayı bozması düzeltildi. |
+| mimalloc kaldırıldı | Hız kazancı yok, bellek 2,5 kat. |
+| SQLite ayrı thread, WAL + `synchronous=NORMAL`, `user_version` migrasyonları | Async runtime bloklanmaz, basit ve sağlam. |
+| `QueueWindow` camelCase | Diğer ayar alanlarıyla tutarlı TS tipleri. |
+| Pencere kapatılınca yok edilir, `--hidden` ile yalnızca tepsi | Bellek hedefi (arka planda ≤20 MB, ölçülen 16 MB). |
+| Tarayıcı köprüsü: native host + 127.0.0.1 TCP + `ipc.json` token (0600) | Platformdan bağımsız, eklenti dışı süreçler ve DNS rebinding istek ekleyemez. |
+| Native host lib + bin, protokol orada | Masaüstü uygulaması aynı tipleri kullanır, ayrı protokol crate'i gerekmez. |
+| Eklenti kimliği manifestteki `key` ile sabit (`njkdkdnhfapbopeapdcakklgdbpcdnfn`) | Host manifestinin `allowed_origins` listesi önceden yazılabilir. Mağaza kimlikleri `install.rs`'e eklenmeli. |
+| Sidecar yalnızca `tauri.bundle.conf.json` ile | `externalBin` normal `cargo build/test`'te dosyanın varlığını şart koşar; CI'yi bozmasın. |
+| npm Tauri paketleri crate sürümüne sabit (`api ~2.12`, `plugin-dialog ~2.8`) | Tauri CLI uyumsuz minor sürümlerde derlemeyi reddeder. |
+| Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
+
+## Bilinen eksikler
+
+- SegmentBar yok (motor segmentleri arayüze vermiyor).
+- Pano otomatik izlenmiyor (yalnızca yapıştır / Cmd+V).
+- Windows verimlilik modu, yavaş ayna eleme yok.
+- Uygulama yeniden başlayınca hash doğrulaması baştan okunur.
+- Host başı bağlantı limiti ve proxy değişikliği yeniden başlatma ister.
+- Eklenti yalnızca Chromium tabanlı tarayıcılar için; Firefox desteği yok. POST ile başlayan indirmeler uygulamada tekrarlanamaz.
+- `ipc.json` uygulama sinyalle öldürülünce kalır (zararsız: host bağlanamazsa uygulamayı yeniden başlatır).
+- macOS DMG adımı Finder otomasyon izni ister; `bun run bundle:app` yalnızca `.app` üretir.

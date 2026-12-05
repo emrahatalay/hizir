@@ -1888,8 +1888,11 @@ dependencies = [
 name = "hizir-desktop"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.3.4",
  "hizir-core",
  "hizir-infra",
+ "hizir-native-host",
+ "hizir-testkit",
  "objc2",
  "objc2-foundation",
  "serde",
@@ -1901,6 +1904,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1932,6 +1936,12 @@ dependencies = [
 [[package]]
 name = "hizir-native-host"
 version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "hizir-testkit"

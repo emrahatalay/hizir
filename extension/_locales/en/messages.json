@@ -1,0 +1,7 @@
+{
+  "extName": { "message": "Hızır" },
+  "extDescription": { "message": "Sends browser downloads to the Hızır download manager." },
+  "menuDownload": { "message": "Download with Hızır" },
+  "actionOn": { "message": "Hızır: capturing downloads (click to pause)" },
+  "actionOff": { "message": "Hızır: paused (click to resume)" }
+}

@@ -1,4 +1,4 @@
-# Hızır: Uygulama planı (onay bekliyor)
+# Hızır: Uygulama planı (onaylandı)
 
 Kaynak: `hizir-prompt.md`. Bu doküman mimariyi, ana trait'leri, teknoloji kararlarını ve kilometre taşlarını özetler. Onaydan sonra kilometre taşı 1 ile başlanır.
 

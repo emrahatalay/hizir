@@ -1,17 +1,26 @@
 [package]
 name = "hizir-native-host"
-description = "Hızır tarayıcı eklentisi için Native Messaging köprüsü"
+description = "Native Messaging bridge between the Hızır browser extension and the desktop app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "hizir-native-host"
 path = "src/main.rs"
 
 [dependencies]
+dirs = "7.0.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

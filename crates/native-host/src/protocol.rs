@@ -1,0 +1,94 @@
+//! Messages exchanged between extension, native host and app (JSON, camelCase).
+
+use serde::{Deserialize, Serialize};
+
+/// What the extension asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Request {
+    /// Is the app reachable, and does it want browser downloads?
+    Ping,
+    /// Hand a download over to the app.
+    Download(BrowserDownload),
+}
+
+/// A download captured in the browser, with what is needed to repeat the request.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BrowserDownload {
+    pub url: String,
+    pub file_name: Option<String>,
+    pub referrer: Option<String>,
+    /// `Cookie` header value for the URL, read by the extension.
+    pub cookies: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+/// The answer to every request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    pub ok: bool,
+    /// Whether the user wants browser downloads captured (settings → browser integration).
+    #[serde(default)]
+    pub capture: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl Response {
+    pub const fn ok(capture: bool) -> Self {
+        Self {
+            ok: true,
+            capture,
+            error: None,
+        }
+    }
+
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            capture: false,
+            error: Some(message.into()),
+        }
+    }
+}
+
+/// One line from the native host to the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Envelope {
+    pub token: String,
+    pub request: Request,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn download_request_uses_extension_field_names() {
+        let json = r#"{"type":"download","url":"https://a.test/f.zip","fileName":"f.zip","cookies":"a=1"}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            request,
+            Request::Download(BrowserDownload {
+                url: "https://a.test/f.zip".into(),
+                file_name: Some("f.zip".into()),
+                cookies: Some("a=1".into()),
+                ..BrowserDownload::default()
+            })
+        );
+        let ping: Request = serde_json::from_str(r#"{"type":"ping"}"#).unwrap();
+        assert_eq!(ping, Request::Ping);
+    }
+
+    #[test]
+    fn error_response_omits_nothing_needed() {
+        let text = serde_json::to_string(&Response::error("x")).unwrap();
+        assert_eq!(text, r#"{"ok":false,"capture":false,"error":"x"}"#);
+    }
+}

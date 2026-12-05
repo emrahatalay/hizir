@@ -1,0 +1,148 @@
+# Hızır
+
+Windows, macOS ve Linux için hızlı ve hafif bir indirme yöneticisi. Dosyayı paralel bağlantılarla
+parça parça indirir, kaldığı yerden devam eder, hız sınırı ve kuyruk takvimi destekler,
+tarayıcı eklentisiyle indirmeleri yakalar.
+
+- **Çekirdek:** Rust + tokio + reqwest. Parçalar diske doğrudan kendi konumlarına yazılır
+  (önceden ayrılmış dosya, birleştirme adımı yok).
+- **Arayüz:** Tauri 2 + Svelte 5. Açık/koyu tema, Türkçe/İngilizce.
+- **Durum:** SQLite (WAL). Toplu kontrol noktaları sayesinde çökme sonrası veri kaybı olmaz.
+
+## Kurulum (geliştirme)
+
+Gerekenler: Rust 1.90+, [Bun](https://bun.sh), platformun Tauri ön koşulları
+(Linux: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`).
+
+```bash
+cd app && bun install
+```
+
+```bash
+bun tauri dev
+```
+
+Sık kullanılan komutlar:
+
+| Komut | Ne yapar |
+|---|---|
+| `cargo test --workspace` | Rust birim ve uçtan uca testleri (yerel Range sunucusuna karşı) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Lint |
+| `bun run check` / `lint` / `test` (app içinde) | Svelte tip denetimi, ESLint + Prettier, vitest |
+| `bun run bundle:app` (app içinde) | Native host'u da içeren `.app` / kurulum paketi |
+| `cargo test -p hizir-core --features ts` | Rust tiplerinden TypeScript tanımlarını yeniden üretir (`app/src/lib/api/bindings`) |
+| `cargo run --release -p hizir-cli -- get <url> -c 8` | Arayüzsüz indirme (benchmark, hata ayıklama) |
+
+Arayüz tarayıcıda da geliştirilebilir: `bun run dev` Tauri dışında açıldığında sahte bir IPC
+katmanı (`app/src/dev/mock.ts`) devreye girer, örnek indirmeler ve canlı ilerleme gösterir.
+Bu katman yalnızca geliştirme derlemesine girer.
+
+## Mimari
+
+```
+ extension/ (MV3) ──native messaging──▶ hizir-native-host ──127.0.0.1 + token──┐
+                                                                               ▼
+            ┌──────────── app/src-tauri (composition root) ─────────────────────────┐
+            │ komutlar, olaylar, tepsi, pencere yaşam döngüsü, IPC, bağımlılık kurulumu │
+            └──────┬─────────────────────────────────────┬──────────────────────────┘
+                   ▼                                     ▼
+   ┌──────────────────────────────┐ uygular  ┌──────────────────────────────────┐
+   │ hizir-infra                  │────────▶ │ hizir-core                        │
+   │ HttpFetcher, SqliteStore,    │          │ domain/ saf modeller, durum makinesi│
+   │ PositionalFile, TokenBucket, │          │ ports/  trait'ler                  │
+   │ SystemClock, StandardDigests │          │ app/    Engine, planlayıcı, kuyruk │
+   └──────────────────────────────┘          └──────────────────────────────────┘
+        hizir-cli ──▶ core + infra            tests/ (hizir-testkit) ──▶ core + infra
+```
+
+Bağımlılıklar hep içe doğrudur: `hizir-core` hiçbir I/O kütüphanesi bilmez, adaptörler
+`Arc<dyn Port>` olarak verilir. Arayüz Atomic Design ile katmanlıdır
+(`atoms → molecules → organisms → templates → pages`). Ayrıntılı tasarım: [docs/PLAN.md](docs/PLAN.md),
+ölçümler: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+### Bir indirmenin yolu
+
+1. `probe`: boyut, Range desteği, ETag/Last-Modified, dosya adı. Aynı içeriği sunmayan aynalar elenir.
+2. Dosya tam boyutta önceden ayrılır, boş alan kontrol edilir.
+3. İşçiler (worker) segment tablosundan aralık alır. Biten işçi en büyük kalan aralığı ikiye böler
+   (en az 1 MiB, 64 KiB hizalı). Bağlantı sayısı uyarlamalı: 4 ile başlar, hız arttıkça +2,
+   429/503 gelince yarıya iner.
+4. Tek bir yazıcı görevi parçaları `pwrite` ile yerine yazar. 250 ms'lik merkezi tick ilerlemeyi
+   toplu yayınlar; ~1,5 sn'de bir kontrol noktası tek transaction'da yazılır (önce fsync).
+5. İstenirse SHA-256/MD5 akış sırasında doğrulanır.
+
+## Yeni bir protokol eklemek
+
+Motor protokol bilmez, yalnızca `Fetcher` portunu kullanır (`crates/core/src/ports/fetcher.rs`):
+
+```rust
+#[async_trait]
+pub trait Fetcher: Send + Sync {
+    fn supports(&self, url: &Url) -> bool;
+    async fn probe(&self, request: &SourceRequest) -> Result<RemoteMeta, FetchError>;
+    async fn fetch(&self, request: &SourceRequest, range: Option<ByteRange>,
+                   validator: Option<&Validator>) -> Result<ByteStream, FetchError>;
+}
+```
+
+1. `crates/infra/src/` altına adaptörü yaz (örn. `ftp.rs`, `FtpFetcher`). Sözleşme:
+   `range` verildiğinde en fazla o kadar bayt üret; sunucu aralığı desteklemiyorsa
+   `FetchError::Unsupported` dön; kaynak değiştiyse `SourceChanged`, kısıtlamada `Throttled`.
+   Range desteği yoksa `RemoteMeta::accepts_ranges = false` dön, motor tek bağlantıya düşer.
+2. `app/src-tauri/src/composition.rs` ve `crates/cli` içinde kaydet:
+   `FetcherRegistry::default().register(Arc::new(FtpFetcher::new()?)).register(http)`.
+   İlk eşleşen kazanır, özel olanı önce kaydet.
+3. `tests/src/lib.rs` örnek alınarak yerel bir test sunucusu ekle ve `tests/tests/engine.rs`
+   senaryolarını (çok parçalı, kopma, devam) yeni şema için çalıştır.
+
+Motor, kuyruk, depolama ve arayüzde değişiklik gerekmez.
+
+## Tarayıcı eklentisi
+
+`extension/` Chromium tabanlı tarayıcılar (Chrome, Edge, Brave, Vivaldi, Arc) için MV3 eklentisidir.
+
+1. `chrome://extensions` → Geliştirici modu → **Paketlenmemiş öğe yükle** → `extension/`.
+   Manifestteki `key` sayesinde kimlik sabittir: `njkdkdnhfapbopeapdcakklgdbpcdnfn`.
+2. Uygulama, yanında `hizir-native-host` varsa (paketlenmiş sürümde vardır) her açılışta
+   kurulu tarayıcılara `app.hizir.native` host manifestini yazar. Elle: `hizir-native-host --install`,
+   kaldırmak için `--uninstall`.
+
+Eklenti indirmeleri tarayıcıda iptal edip çerez, referrer ve user-agent ile birlikte uygulamaya
+gönderir. Uygulama kapalıysa native host onu arka planda (`--hidden`) başlatır. Uygulamaya
+ulaşılamazsa ya da ayarlarda yakalama kapalıysa indirme tarayıcıda yeniden başlatılır. Gizli
+pencerelerdeki indirmelere dokunulmaz. Bağlantılarda sağ tık menüsünde **Hızır ile indir** vardır,
+araç çubuğu simgesi yakalamayı açıp kapatır.
+
+Güvenlik: uygulama yalnızca `127.0.0.1` üzerinde, rastgele bir portta dinler. Her istek, uygulama
+veri klasöründeki yalnızca sahibinin okuyabildiği `ipc.json` dosyasındaki 256 bitlik token'ı taşımak
+zorundadır.
+
+## Bellek ölçümü
+
+Hedef: arka planda ≤20 MB, pencere açıkken ≤80 MB (uygulama süreci). macOS'ta RSS paylaşılan
+framework sayfalarını da saydığı için Activity Monitor'deki "Bellek" sütununa karşılık gelen
+`phys_footprint` kullanılır:
+
+```bash
+cd app && bun tauri build --no-bundle && cd ..
+```
+
+```bash
+./target/release/hizir-desktop --hidden &
+```
+
+```bash
+sleep 8 && footprint -p $(pgrep -x hizir-desktop) | grep Footprint
+```
+
+`--hidden` olmadan başlatıp pencere açıkken aynı ölçüm yapılır. WebKit'in ayrı süreçleri
+(`com.apple.WebKit.WebContent`, `.GPU`, `.Networking`) ayrıca listelenir. Pencere kapatıldığında
+WebView yok edilir (gizlenmez). Linux'ta `smem -P hizir` (PSS),
+Windows'ta Görev Yöneticisi'nin "Bellek (özel çalışma kümesi)" sütunu kullanılır.
+
+Son ölçüm (macOS, Apple Silicon, release): arka planda **16 MB**, pencere açıkken uygulama süreci
+**39 MB** (+ WebKit süreçleri ~112 MB).
+
+## Lisans
+
+MIT

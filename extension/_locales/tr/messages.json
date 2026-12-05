@@ -1,0 +1,7 @@
+{
+  "extName": { "message": "Hızır" },
+  "extDescription": { "message": "Tarayıcı indirmelerini Hızır indirme yöneticisine gönderir." },
+  "menuDownload": { "message": "Hızır ile indir" },
+  "actionOn": { "message": "Hızır: indirmeler yakalanıyor (duraklatmak için tıkla)" },
+  "actionOff": { "message": "Hızır: duraklatıldı (sürdürmek için tıkla)" }
+}
