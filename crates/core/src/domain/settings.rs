@@ -319,6 +319,8 @@ pub struct Settings {
     pub queues: Vec<Queue>,
     pub virus_scan: VirusScan,
     pub site_logins: Vec<SiteLogin>,
+    /// Check for new versions and install them when the app is idle.
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
@@ -345,6 +347,7 @@ impl Default for Settings {
             queues: Vec::new(),
             virus_scan: VirusScan::default(),
             site_logins: Vec::new(),
+            auto_update: true,
         }
     }
 }

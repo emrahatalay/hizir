@@ -44,4 +44,8 @@ categories: Array<CustomCategory>,
 /**
  * Extra queues; the main queue (id 0) is always there.
  */
-queues: Array<Queue>, virusScan: VirusScan, siteLogins: Array<SiteLogin>, };
+queues: Array<Queue>, virusScan: VirusScan, siteLogins: Array<SiteLogin>, 
+/**
+ * Check for new versions and install them when the app is idle.
+ */
+autoUpdate: boolean, };

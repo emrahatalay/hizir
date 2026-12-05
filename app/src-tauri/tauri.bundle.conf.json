@@ -4,6 +4,9 @@
     "beforeBuildCommand": "bun run build && bun scripts/sidecar.ts"
   },
   "bundle": {
-    "externalBin": ["binaries/hizir-native-host"]
+    "externalBin": [
+      "binaries/hizir-native-host"
+    ],
+    "createUpdaterArtifacts": true
   }
 }

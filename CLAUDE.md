@@ -60,6 +60,8 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Linux'ta `productName` "Hizir", Windows'ta yalnızca NSIS (`tauri.{linux,windows}.conf.json`) | deb/rpm paket adı "ı" kabul etmiyor; WiX/MSI 1252 kod sayfasıyla "ı"yı yazamıyor. |
 | Açılışta başlatma `tauri-plugin-autostart` (macOS LaunchAgent, `--hidden`); durum ayarlarda değil işletim sisteminde | Kullanıcı sistem ayarlarından kapatırsa arayüz yine doğru gösterir. |
 | Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
+| Otomatik güncelleme `tauri-plugin-updater` ile, yalnızca Rust'tan (`update.rs`); GitHub `releases/latest/download/latest.json`, `requireSignedVersion` | Ek sunucu yok, JS izni gerekmez. Kurulum, hiçbir indirme sürmüyorken ve pencere kapalıyken ya da kullanıcı isteyince; önce motor kapatılır, sonra yeniden başlatılır. |
+| `createUpdaterArtifacts` yalnızca `tauri.bundle.conf.json`'da | İmza anahtarı (`TAURI_SIGNING_PRIVATE_KEY`) olmadan derleme düşer; normal derleme ve CI etkilenmesin. |
 
 ## Bilinen eksikler
 
@@ -82,3 +84,4 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 - Site tarayıcı sıralı çalışır (sayfa başına 20 sn, toplam 3 dk sınır), ilerleme göstermez ve iptal edilemez; `robots.txt`'e bakmaz.
 - Virüs tarayıcı için zaman aşımı yok; sonuç yalnızca çıkış koduna göre yorumlanır.
 - macOS DMG adımı Finder otomasyon izni ister; `bun run bundle:app` yalnızca `.app` üretir.
+- Güncelleme: Linux'ta yalnızca AppImage kendini günceller (deb/rpm desteklenmez, ayarlarda bildirilir); geliştirme derlemesinde kapalı. Windows'ta tarayıcının açık tuttuğu `hizir-native-host` NSIS kurulumunu kilitleyebilir; gerçek kurulum akışı hiçbir platformda elle denenmedi. macOS'ta imzasız uygulama güncellenince sistem izinleri yeniden sorulabilir.
