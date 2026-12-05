@@ -8,12 +8,12 @@ use std::{
     },
 };
 
-use bytes::BytesMut;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
     backoff::{backoff_delay, random_unit},
+    buffers::BufferPool,
     hosts::HostLimiter,
     table::{SegmentTable, Slot},
     writer::WriteCommand,
@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// Size of buffers sent to the writer: fewer syscalls while keeping memory bounded.
-pub(crate) const WRITE_BUFFER: usize = 256 * 1024;
+pub(crate) const WRITE_BUFFER: usize = 128 * 1024;
 
 /// Context shared by the workers of one download; fixed for the download's lifetime.
 pub(crate) struct WorkerContext {
@@ -34,6 +34,7 @@ pub(crate) struct WorkerContext {
     pub ranged: bool,
     pub table: Arc<SegmentTable>,
     pub writer: mpsc::Sender<WriteCommand>,
+    pub pool: Arc<BufferPool>,
     pub limiters: Vec<Arc<dyn RateLimiter>>,
     pub hosts: Arc<HostLimiter>,
     pub cancel: CancellationToken,
@@ -155,7 +156,8 @@ async fn pump(
     mut stream: ByteStream,
     start: u64,
 ) -> Result<(), SlotError> {
-    let mut buffer = BytesMut::with_capacity(WRITE_BUFFER);
+    // Taken from the pool on the first byte, so idle or connecting workers hold no buffer.
+    let mut buffer = Vec::new();
     let mut buffer_offset = start;
     let mut fetched = start;
     loop {
@@ -176,15 +178,25 @@ async fn pump(
         let take = usize::try_from(end.saturating_sub(fetched))
             .map_or(chunk.len(), |left| left.min(chunk.len()));
         throttle(context, take).await?;
-        buffer.extend_from_slice(&chunk[..take]);
         fetched += take as u64;
         slot.fetched.store(fetched, Ordering::Release);
-        if fetched >= end {
-            return flush(context, slot, &mut buffer, buffer_offset).await;
+        // Fill fixed-size buffers; a chunk may straddle two of them.
+        let mut data = &chunk[..take];
+        while !data.is_empty() {
+            if buffer.capacity() == 0 {
+                buffer = context.pool.take();
+            }
+            let room = context.pool.buffer_size() - buffer.len();
+            let (now, rest) = data.split_at(room.min(data.len()));
+            buffer.extend_from_slice(now);
+            data = rest;
+            if buffer.len() == context.pool.buffer_size() {
+                buffer_offset = flush(context, slot, &mut buffer, buffer_offset).await?;
+            }
         }
-        if buffer.len() >= WRITE_BUFFER {
+        if fetched >= end {
             flush(context, slot, &mut buffer, buffer_offset).await?;
-            buffer_offset = fetched;
+            return Ok(());
         }
     }
     flush(context, slot, &mut buffer, buffer_offset).await?;
@@ -217,16 +229,19 @@ async fn throttle(context: &WorkerContext, bytes: usize) -> Result<(), SlotError
     Ok(())
 }
 
+/// Hands the filled buffer to the writer and returns the offset right after it.
 async fn flush(
     context: &WorkerContext,
     slot: &Arc<Slot>,
-    buffer: &mut BytesMut,
+    buffer: &mut Vec<u8>,
     offset: u64,
-) -> Result<(), SlotError> {
+) -> Result<u64, SlotError> {
     if buffer.is_empty() {
-        return Ok(());
+        return Ok(offset);
     }
-    let bytes = buffer.split().freeze();
+    // The next buffer is taken lazily, when data arrives.
+    let bytes = std::mem::take(buffer);
+    let next = offset + bytes.len() as u64;
     let command = WriteCommand::Data {
         slot: Arc::clone(slot),
         offset,
@@ -236,5 +251,6 @@ async fn flush(
         .writer
         .send(command)
         .await
-        .map_err(|_| SlotError::WriterClosed)
+        .map_err(|_| SlotError::WriterClosed)?;
+    Ok(next)
 }

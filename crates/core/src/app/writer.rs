@@ -6,20 +6,20 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-use bytes::Bytes;
 use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
 
-use super::table::Slot;
+use super::{buffers::BufferPool, table::Slot};
 use crate::{domain::StorageError, ports::FileSink};
 
 pub(crate) enum WriteCommand {
     Data {
         slot: Arc<Slot>,
         offset: u64,
-        bytes: Bytes,
+        /// A pool buffer; it goes back to the pool once written.
+        bytes: Vec<u8>,
     },
     /// Make every write so far durable with `fsync`.
     Sync(oneshot::Sender<Result<(), String>>),
@@ -34,6 +34,7 @@ pub(crate) struct Writer {
 pub(crate) fn spawn_writer(
     sink: Arc<dyn FileSink>,
     downloaded: Arc<AtomicU64>,
+    pool: Arc<BufferPool>,
     capacity: usize,
 ) -> Writer {
     let (sender, mut receiver) = mpsc::channel(capacity);
@@ -46,6 +47,7 @@ pub(crate) fn spawn_writer(
                     bytes,
                 } => {
                     write_clamped(&*sink, &slot, offset, &bytes, &downloaded)?;
+                    pool.give(bytes);
                 }
                 WriteCommand::Sync(reply) => {
                     let _ = reply.send(sink.sync().map_err(|error| error.to_string()));

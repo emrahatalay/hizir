@@ -25,6 +25,7 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | Merkezi 250 ms tick, kontrol noktası bir sonraki tick'te tek transaction | IPC ve SQLite yükü sabit; snapshot → fsync → persist sırası veri kaybını önler. |
 | `release` artık `fetched`'ı sıfırlamıyor; Range'siz yeniden deneme 0'dan başlar | Uçuştaki kuyruğun yeniden talep edilip dosyayı bozması düzeltildi. |
 | mimalloc kaldırıldı | Hız kazancı yok, bellek 2,5 kat. |
+| Yazma tamponları indirme başına sabit boyutlu havuzdan (128 KiB) | Her flush'ta yeni blok ayırmak belleği parçalıyordu; 16 bağlantıda 38 → 30 MB, hız aynı. `malloc_zone_pressure_relief` denendi, etkisiz. |
 | SQLite ayrı thread, WAL + `synchronous=NORMAL`, `user_version` migrasyonları | Async runtime bloklanmaz, basit ve sağlam. |
 | `QueueWindow` camelCase | Diğer ayar alanlarıyla tutarlı TS tipleri. |
 | Pencere kapatılınca yok edilir, `--hidden` ile yalnızca tepsi | Bellek hedefi (arka planda ≤20 MB, ölçülen 16 MB). |

@@ -2,6 +2,7 @@
 
 pub mod adaptive;
 pub mod backoff;
+mod buffers;
 mod engine;
 pub mod hosts;
 pub mod metrics;

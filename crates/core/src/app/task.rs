@@ -18,10 +18,11 @@ use url::Url;
 
 use super::{
     backoff::{backoff_delay, random_unit},
+    buffers::BufferPool,
     engine::Inner,
     planner::{MIN_SPLIT, initial_plan},
     table::SegmentTable,
-    worker::{WorkerContext, WorkerExit, run_worker},
+    worker::{WRITE_BUFFER, WorkerContext, WorkerExit, run_worker},
     writer::{WriteCommand, Writer, spawn_writer},
 };
 use crate::{
@@ -306,9 +307,11 @@ async fn download(
         shared.desired.store(1, Ordering::Release);
     }
     let table = Arc::new(SegmentTable::new(ranges, MIN_SPLIT));
+    let pool = Arc::new(BufferPool::new(WRITE_BUFFER));
     let Writer { sender, handle } = spawn_writer(
         Arc::clone(&sink),
         Arc::clone(&shared.downloaded),
+        Arc::clone(&pool),
         WRITER_QUEUE,
     );
     let max_retries = inner.settings().max_retries;
@@ -319,6 +322,7 @@ async fn download(
         ranged: record.accepts_ranges,
         table: Arc::clone(&table),
         writer: sender,
+        pool,
         limiters: vec![Arc::clone(&inner.global_limiter), limiter],
         hosts: Arc::clone(&inner.hosts),
         cancel: cancel.clone(),

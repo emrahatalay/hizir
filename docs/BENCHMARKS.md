@@ -29,6 +29,20 @@ grows, so on a 10 s download the ramp-up costs about what the extra connections 
 downloads it keeps climbing past 8. Memory stays flat regardless of file size: no file is ever
 buffered.
 
+## Write buffers: pool + 128 KiB (2026-12-05)
+
+1 GiB, server caps each connection at 20 MB/s, `peak memory footprint` from `/usr/bin/time -l`.
+
+| Connections | Before (256 KiB, fresh buffer per flush) | Pool, 256 KiB | Pool, 128 KiB |
+|---|---|---|---|
+| 8 | 20.7 MB | 18.8 MB | 17.1 MB |
+| 16 | 38.4 MB | 34.5 MB | 30.1 MB |
+
+Throughput unchanged (unthrottled 1 GiB still ~0.4 s). What remains per connection is mostly
+hyper's own read buffer (~416 KB each, not configurable through reqwest) plus allocator
+overhead. Periodically calling `malloc_zone_pressure_relief` was tried and gave no reduction,
+so it was not kept.
+
 ## Desktop app memory
 
 macOS, Apple Silicon, release build, `phys_footprint` (see README for the method).
