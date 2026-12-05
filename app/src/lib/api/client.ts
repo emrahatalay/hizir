@@ -5,6 +5,7 @@ import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { DownloadId } from "./bindings/DownloadId";
+import type { DownloadPreview } from "./bindings/DownloadPreview";
 import type { DownloadView } from "./bindings/DownloadView";
 import type { LifecycleEvent } from "./bindings/LifecycleEvent";
 import type { NewDownload } from "./bindings/NewDownload";
@@ -25,6 +26,13 @@ export const api = {
     invoke<void>("set_speed_limit", { id, limit }),
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+  getOffer: (id: number) => invoke<NewDownload | null>("get_offer", { id }),
+  preview: (download: NewDownload) => invoke<DownloadPreview>("preview_download", { download }),
+  acceptOffer: (id: number, download: NewDownload) =>
+    invoke<DownloadId>("accept_offer", { id, download }),
+  dismissOffer: (id: number) => invoke<void>("dismiss_offer", { id }),
+  showProgress: (id: DownloadId) => invoke<void>("show_progress", { id }),
+  closeWindow: () => invoke<void>("close_window"),
 
   readClipboard: () => readText().catch(() => ""),
   pickFolder: async (): Promise<string | null> => {

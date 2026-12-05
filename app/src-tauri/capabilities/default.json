@@ -1,9 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions of the main window",
+  "description": "Permissions of the main, information and progress windows",
   "windows": [
-    "main"
+    "main",
+    "confirm-*",
+    "progress-*"
   ],
   "permissions": [
     "core:default",

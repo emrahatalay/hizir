@@ -74,6 +74,7 @@ pub enum Theme {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[allow(clippy::struct_excessive_bools)] // independent user preferences, saved as JSON
 pub struct Settings {
     pub theme: Theme,
     /// `None` follows the operating system language.
@@ -95,6 +96,10 @@ pub struct Settings {
     pub max_retries: u8,
     pub capture_browser: bool,
     pub proxy: Option<String>,
+    /// Show the file information dialog before a captured download starts.
+    pub confirm_downloads: bool,
+    /// Open a progress window for every download that starts.
+    pub show_progress_window: bool,
 }
 
 impl Default for Settings {
@@ -114,6 +119,8 @@ impl Default for Settings {
             max_retries: 5,
             capture_browser: true,
             proxy: None,
+            confirm_downloads: true,
+            show_progress_window: true,
         }
     }
 }

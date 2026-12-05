@@ -44,6 +44,9 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 | YouTube ses seçimi: stereo AAC/Opus, `-drc` ve 5.1/AC-3 en sona | Gerçek format listesinde "en yüksek bit hızı" 5.1 veya E-AC-3 seçiyordu. |
 | Medya parçaları `DownloadGroup` ile tek satır; birleşince grup temizlenir | Kullanıcı `.partN` dosyalarını görmez; satır toplam boyut/hız gösterir, hepsi bitince "Birleştiriliyor". Gruplama arayüzde (`items`), motor parçaları ayrı indirir. |
 | Medya parçalarının "tamamlandı" bildirimi gösterilmez (`*.partN.ext`) | Kullanıcı yalnızca birleşmiş dosya için bildirim alır; parça hatası yine bildirilir. |
+| Bilgi ve ilerleme pencereleri (IDM tarzı) aynı frontend'in küçük pencereleri; sayfa `initialization_script` ile `__HIZIR_ROUTE__` | URL'ye hash koymak `WebviewUrl::App`'te güvenilir değil; tek paket, ayrı giriş noktası yok. Pencereler kapatılınca yok edilir. |
+| `TauriSink::is_active` herhangi bir pencere açıkken | İlerleme penceresi ana pencere kapalıyken de canlı veri almalı. |
+| Koyu tema nötr gri (VS Code: `#1e1e1e`, `#252526`, `#3c3c3c`, metin `#cccccc`) | Kullanıcı mavi tonlu koyu temayı istemedi. |
 | Tarayıcıda geliştirme için `src/dev/mock.ts` | Yalnızca DEV veya `VITE_MOCK_IPC` ile ve Tauri dışında yüklenir, üretim paketine girmez. |
 
 ## Bilinen eksikler
@@ -61,4 +64,6 @@ IDM benzeri, çapraz platform indirme yöneticisi. Kaynak şartname: `hizir-prom
 - Sayfa içi medya düğmesi için otomatik tarayıcı testi yok; gerçek YouTube zinciri yalnızca
   `#[ignore]` testle (`cargo test -p hizir-testkit --test media youtube -- --ignored`) doğrulandı.
 - Birleştirme başarısız olursa parçalar klasörde kalır; elle yeniden deneme düğmesi yok.
+- Bilgi/ilerleme pencereleri gerçek uygulamada elle denenmedi (tarayıcı önizlemesinde mock ile doğrulandı); her açık pencere ayrı bir WebKit içerik süreci demek.
+- İlerleme penceresinde IDM'deki segment çubukları yok (motor segmentleri arayüze vermiyor).
 - macOS DMG adımı Finder otomasyon izni ister; `bun run bundle:app` yalnızca `.app` üretir.

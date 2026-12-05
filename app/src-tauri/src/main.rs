@@ -5,6 +5,7 @@
 
 mod commands;
 mod composition;
+mod flow;
 mod i18n;
 mod ipc;
 mod power;
@@ -24,6 +25,7 @@ pub struct AppState {
     pub engine: Engine,
     pub sink: Arc<sink::TauriSink>,
     pub media: hizir_core::app::MediaService,
+    pub offers: std::sync::Arc<flow::Offers>,
 }
 
 fn main() {
@@ -64,6 +66,12 @@ fn main() {
             commands::set_speed_limit,
             commands::get_settings,
             commands::save_settings,
+            commands::get_offer,
+            commands::preview_download,
+            commands::accept_offer,
+            commands::dismiss_offer,
+            commands::show_progress,
+            commands::close_window,
         ])
         .build(tauri::generate_context!());
 
@@ -85,6 +93,19 @@ fn main() {
             ..
         } if label == window::MAIN => {
             window::on_destroyed(handle);
+        }
+        // An information dialog closed with its own button: the offer is dropped.
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label.starts_with(window::CONFIRM_PREFIX) => {
+            if let (Some(state), Ok(offer)) = (
+                handle.try_state::<AppState>(),
+                label[window::CONFIRM_PREFIX.len()..].parse::<u64>(),
+            ) {
+                state.offers.take(offer);
+            }
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => window::show_main(handle),

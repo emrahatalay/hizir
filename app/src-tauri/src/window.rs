@@ -1,11 +1,57 @@
-//! The main window is destroyed on close (not hidden) so the webview's memory is released;
-//! it is rebuilt from config on demand and reloads state from the engine.
+//! Windows are destroyed on close (not hidden) so the webview's memory is released. The main
+//! window is rebuilt from config on demand; the information and progress windows (IDM-style
+//! dialogs) are small windows of the same frontend, told which page to show by a route.
 
-use tauri::{AppHandle, Manager, WebviewWindowBuilder};
-
-use crate::AppState;
+use hizir_core::domain::DownloadId;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const MAIN: &str = "main";
+pub const CONFIRM_PREFIX: &str = "confirm-";
+pub const PROGRESS_PREFIX: &str = "progress-";
+
+/// The information dialog for pending download `offer`.
+pub fn open_confirm(app: &AppHandle, offer: u64) {
+    open_dialog(
+        app,
+        &format!("{CONFIRM_PREFIX}{offer}"),
+        &format!("confirm/{offer}"),
+        (560.0, 430.0),
+    );
+}
+
+/// The progress window of a download; focused if already open.
+pub fn open_progress(app: &AppHandle, id: DownloadId) {
+    open_dialog(
+        app,
+        &format!("{PROGRESS_PREFIX}{}", id.0),
+        &format!("progress/{}", id.0),
+        (500.0, 330.0),
+    );
+}
+
+fn open_dialog(app: &AppHandle, label: &str, route: &str, (width, height): (f64, f64)) {
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return;
+    }
+    // The route is set before the page loads, so the frontend renders the right page at once.
+    let script = format!("window.__HIZIR_ROUTE__ = {route:?};");
+    let built = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Hızır")
+        .inner_size(width, height)
+        .min_inner_size(width * 0.8, height * 0.8)
+        .center()
+        .always_on_top(true)
+        .initialization_script(&script)
+        .build();
+    match built {
+        Ok(window) => {
+            let _ = window.set_focus();
+        }
+        Err(error) => tracing::error!(%error, label, "could not create a window"),
+    }
+}
 
 pub fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
@@ -26,9 +72,6 @@ pub fn show_main(app: &AppHandle) {
     match WebviewWindowBuilder::from_config(app, config).and_then(WebviewWindowBuilder::build) {
         Ok(window) => {
             let _ = window.set_focus();
-            if let Some(state) = app.try_state::<AppState>() {
-                state.sink.set_window_open(true);
-            }
             #[cfg(target_os = "macos")]
             let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         }
@@ -37,9 +80,6 @@ pub fn show_main(app: &AppHandle) {
 }
 
 pub fn on_destroyed(app: &AppHandle) {
-    if let Some(state) = app.try_state::<AppState>() {
-        state.sink.set_window_open(false);
-    }
     // Background mode: no Dock icon, only the menu bar item.
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);

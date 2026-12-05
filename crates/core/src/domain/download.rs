@@ -52,6 +52,21 @@ pub struct DownloadGroup {
     pub name: String,
 }
 
+/// What is known about a download before it is added (the information dialog).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DownloadPreview {
+    pub file_name: String,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub size: Option<u64>,
+    /// The server accepts ranges: parallel connections and pause/resume work.
+    pub resumable: bool,
+    /// Folder the file goes to unless changed (category subfolder included).
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub directory: PathBuf,
+}
+
 /// A download added by the user.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

@@ -227,3 +227,34 @@ async fn mirrors_with_different_content_are_ignored() {
     let view = harness.wait_for(id, DownloadState::Completed).await;
     assert_eq!(file_sha256(&view), expected_sha256(size, 0));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_reports_name_size_and_folder_without_adding() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let new = NewDownload {
+        sources: vec![server.url(5 * MIB, "setup.bin", "")],
+        ..NewDownload::default()
+    };
+    let preview = harness.engine.preview(&new).await.unwrap();
+    assert_eq!(preview.file_name, "setup.bin");
+    assert_eq!(preview.size, Some(5 * MIB));
+    assert!(preview.resumable);
+    assert_eq!(preview.directory, directory.path());
+    assert!(harness.engine.snapshot().is_empty(), "nothing was added");
+
+    let plain = NewDownload {
+        sources: vec![server.url(MIB, "plain.bin", "norange=1")],
+        file_name: Some("renamed.bin".into()),
+        ..NewDownload::default()
+    };
+    let preview = harness.engine.preview(&plain).await.unwrap();
+    assert_eq!(preview.file_name, "renamed.bin");
+    assert!(!preview.resumable);
+}

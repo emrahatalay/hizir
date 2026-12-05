@@ -1,16 +1,13 @@
 //! Bridges engine events to the webview, notifications and power management.
 
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::OnceLock;
 
 use hizir_core::{
     app::Engine,
     domain::{DownloadState, Language, LifecycleEvent, ProgressPatch},
     ports::EventSink,
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::{i18n, power, system};
@@ -21,17 +18,12 @@ pub const LIFECYCLE_EVENT: &str = "lifecycle";
 pub struct TauriSink {
     app: AppHandle,
     engine: OnceLock<Engine>,
-    /// True while a webview exists. Without one, no progress patches are even built.
-    window_open: AtomicBool,
     system_language: Language,
 }
 
 impl std::fmt::Debug for TauriSink {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("TauriSink")
-            .field("window_open", &self.window_open)
-            .finish_non_exhaustive()
+        formatter.debug_struct("TauriSink").finish_non_exhaustive()
     }
 }
 
@@ -40,17 +32,12 @@ impl TauriSink {
         Self {
             app,
             engine: OnceLock::new(),
-            window_open: AtomicBool::new(false),
             system_language,
         }
     }
 
     pub fn attach(&self, engine: Engine) {
         let _ = self.engine.set(engine);
-    }
-
-    pub fn set_window_open(&self, open: bool) {
-        self.window_open.store(open, Ordering::Release);
     }
 
     pub fn language(&self) -> Language {
@@ -94,8 +81,10 @@ impl TauriSink {
 }
 
 impl EventSink for TauriSink {
+    /// Any window (main, information or progress) shows live data. Without one, no progress
+    /// patches are even built.
     fn is_active(&self) -> bool {
-        self.window_open.load(Ordering::Acquire)
+        !self.app.webview_windows().is_empty()
     }
 
     fn progress(&self, patches: &[ProgressPatch]) {

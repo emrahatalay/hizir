@@ -3,10 +3,12 @@
 // Tauri injects `State` by value; commands cannot take it by reference.
 #![allow(clippy::needless_pass_by_value)]
 
-use hizir_core::domain::{DownloadId, DownloadView, EngineError, NewDownload, Settings};
-use tauri::State;
+use hizir_core::domain::{
+    DownloadId, DownloadPreview, DownloadView, EngineError, NewDownload, Settings,
+};
+use tauri::{AppHandle, State, WebviewWindow};
 
-use crate::AppState;
+use crate::{AppState, flow, window};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -29,8 +31,74 @@ pub async fn finished(
 }
 
 #[tauri::command]
-pub async fn add_download(state: State<'_, AppState>, download: NewDownload) -> Result<DownloadId> {
-    state.engine.add(download).await.map_err(message)
+pub async fn add_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    download: NewDownload,
+) -> Result<DownloadId> {
+    let id = state.engine.add(download).await.map_err(message)?;
+    flow::started(&app, id);
+    Ok(id)
+}
+
+/// The download waiting in information dialog `id`.
+#[tauri::command]
+pub fn get_offer(state: State<'_, AppState>, id: u64) -> Option<NewDownload> {
+    state.offers.get(id)
+}
+
+/// Name, size, range support and target folder, asked from the server.
+#[tauri::command]
+pub async fn preview_download(
+    state: State<'_, AppState>,
+    download: NewDownload,
+) -> Result<DownloadPreview> {
+    state.engine.preview(&download).await.map_err(message)
+}
+
+/// Starts (or queues paused) the download of an information dialog with the user's edits.
+#[tauri::command]
+pub async fn accept_offer(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: u64,
+    download: NewDownload,
+) -> Result<DownloadId> {
+    let original = state
+        .offers
+        .take(id)
+        .ok_or("this download is no longer waiting")?;
+    // Only what the dialog shows can change; headers (cookies) stay as the browser sent them.
+    let download = NewDownload {
+        sources: original.sources,
+        headers: original.headers,
+        ..download
+    };
+    let paused = download.start_paused;
+    let added = state.engine.add(download).await.map_err(message)?;
+    let _ = window.close();
+    if !paused {
+        flow::started(&app, added);
+    }
+    Ok(added)
+}
+
+#[tauri::command]
+pub fn dismiss_offer(window: WebviewWindow, state: State<'_, AppState>, id: u64) {
+    state.offers.take(id);
+    let _ = window.close();
+}
+
+#[tauri::command]
+pub fn show_progress(app: AppHandle, id: DownloadId) {
+    window::open_progress(&app, id);
+}
+
+/// Closes the window that calls it (information and progress dialogs).
+#[tauri::command]
+pub fn close_window(window: WebviewWindow) {
+    let _ = window.close();
 }
 
 #[tauri::command]

@@ -38,6 +38,8 @@ static PUBLISHED: Mutex<Option<(PathBuf, Endpoint)>> = Mutex::new(None);
 struct Bridge {
     engine: Engine,
     media: MediaService,
+    /// Opens the information and progress windows; absent in tests.
+    app: Option<AppHandle>,
 }
 
 pub fn serve(app: &AppHandle, engine: Engine, media: MediaService) {
@@ -48,8 +50,14 @@ pub fn serve(app: &AppHandle, engine: Engine, media: MediaService) {
     if engine.settings().capture_browser {
         register_native_host();
     }
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = run(&dir, Bridge { engine, media }).await {
+        let bridge = Bridge {
+            engine,
+            media,
+            app: Some(app),
+        };
+        if let Err(error) = run(&dir, bridge).await {
             tracing::warn!(%error, "browser integration endpoint failed");
         }
     });
@@ -125,20 +133,37 @@ async fn respond(bridge: &Bridge, request: Request) -> Response {
             };
             match to_media_query(&request) {
                 Ok(query) => match bridge.media.grab(&query, &choice).await {
-                    Ok(_) => Response::ok(capture),
+                    Ok(ids) => {
+                        if let (Some(app), Some(first)) = (&bridge.app, ids.first()) {
+                            crate::flow::started(app, *first);
+                        }
+                        Response::ok(capture)
+                    }
                     Err(error) => Response::error(error.to_string()),
                 },
                 Err(message) => Response::error(message),
             }
         }
         Request::Download(_) if !capture => Response::error("browser capture is turned off"),
-        Request::Download(download) => match to_new_download(download) {
-            Ok(new) => match engine.add(new).await {
-                Ok(_) => Response::ok(true),
-                Err(error) => Response::error(error.to_string()),
-            },
-            Err(message) => Response::error(message),
-        },
+        Request::Download(download) => {
+            let new = match to_new_download(download) {
+                Ok(new) => new,
+                Err(message) => return Response::error(message),
+            };
+            // With the app running for real, the information dialog may come first.
+            let added = match &bridge.app {
+                Some(app) => crate::flow::incoming(app, new).await,
+                None => engine
+                    .add(new)
+                    .await
+                    .map(drop)
+                    .map_err(|error| error.to_string()),
+            };
+            match added {
+                Ok(()) => Response::ok(true),
+                Err(message) => Response::error(message),
+            }
+        }
     }
 }
 
@@ -364,6 +389,7 @@ mod tests {
                 let bridge = super::Bridge {
                     engine: engine.clone(),
                     media,
+                    app: None,
                 };
                 async move { super::run(&data, bridge).await }
             });

@@ -20,4 +20,12 @@ maxPerHost: number, maxConcurrent: number, globalSpeedLimit: number | null,
 /**
  * Put files into subfolders by type.
  */
-categorize: boolean, queueWindow: QueueWindow | null, shutdownWhenDone: boolean, maxRetries: number, captureBrowser: boolean, proxy: string | null, };
+categorize: boolean, queueWindow: QueueWindow | null, shutdownWhenDone: boolean, maxRetries: number, captureBrowser: boolean, proxy: string | null, 
+/**
+ * Show the file information dialog before a captured download starts.
+ */
+confirmDownloads: boolean, 
+/**
+ * Open a progress window for every download that starts.
+ */
+showProgressWindow: boolean, };

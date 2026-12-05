@@ -55,9 +55,9 @@
       .error { color: #dc2626; }
       .ok { color: #0f766e; }
       @media (prefers-color-scheme: dark) {
-        .panel { background: #1f1f23; color: #f4f4f5; }
+        .panel { background: #252526; color: #cccccc; border: 1px solid #3c3c3c; }
         .title { border-color: rgba(255, 255, 255, 0.1); }
-        .meta, .note { color: #a1a1aa; }
+        .meta, .note { color: #9d9d9d; }
       }
     </style>
     <div class="wrap" hidden>

@@ -160,6 +160,8 @@
       <Input bind:value={draft.proxy} placeholder="http://host:8080" spellcheck={false} />
     </FormField>
     <Toggle bind:checked={draft.captureBrowser} label={t("settings.browser")} />
+    <Toggle bind:checked={draft.confirmDownloads} label={t("settings.confirmDownloads")} />
+    <Toggle bind:checked={draft.showProgressWindow} label={t("settings.progressWindow")} />
   </section>
 </div>
 

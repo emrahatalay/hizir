@@ -23,6 +23,8 @@ let settings: Settings = {
   maxRetries: 6,
   captureBrowser: true,
   proxy: null,
+  confirmDownloads: true,
+  showProgressWindow: true,
 };
 
 const view = (
@@ -78,6 +80,25 @@ mockIPC(
         return settings;
       case "add_download":
         return 7;
+      case "get_offer":
+        return {
+          sources: ["https://releases.example.com/tools/hizir-demo-2.4.1.dmg"],
+          headers: [],
+          fileName: null,
+          directory: null,
+          connections: null,
+          speedLimit: null,
+          checksum: null,
+          startPaused: false,
+          group: null,
+        };
+      case "preview_download":
+        return {
+          fileName: "hizir-demo-2.4.1.dmg",
+          size: 148 * MIB,
+          resumable: true,
+          directory: `${settings.downloadDir}/Programs`,
+        };
       default:
         return null;
     }

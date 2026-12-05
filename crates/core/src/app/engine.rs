@@ -23,9 +23,9 @@ use super::{
 };
 use crate::{
     domain::{
-        Category, Checkpoint, Connections, DownloadEvent, DownloadId, DownloadRecord,
-        DownloadState, DownloadView, EngineError, Language, LifecycleEvent, NewDownload, Settings,
-        Validator,
+        Category, Checkpoint, Connections, DownloadEvent, DownloadId, DownloadPreview,
+        DownloadRecord, DownloadState, DownloadView, EngineError, Language, LifecycleEvent,
+        NewDownload, Settings, SourceRequest, Validator,
     },
     ports::{
         Clock, DigestFactory, EventSink, RateLimiter, RateLimiterFactory, StateStore, Storage,
@@ -165,6 +165,45 @@ impl Engine {
             .insert(id, Entry { record, run: None });
         self.inner.schedule().await;
         Ok(id)
+    }
+
+    /// Asks the server about a download without adding it: final name, size, range support
+    /// and the folder it would be saved to.
+    pub async fn preview(&self, new: &NewDownload) -> Result<DownloadPreview, EngineError> {
+        let primary = new
+            .sources
+            .first()
+            .ok_or_else(|| EngineError::InvalidInput("at least one URL is required".into()))?;
+        let fetcher = self
+            .inner
+            .deps
+            .fetchers
+            .find(primary)
+            .ok_or_else(|| EngineError::InvalidInput(format!("unsupported URL: {primary}")))?;
+        let meta = fetcher
+            .probe(&SourceRequest {
+                url: primary.clone(),
+                headers: new.headers.clone(),
+            })
+            .await
+            .map_err(|error| EngineError::InvalidInput(error.to_string()))?;
+        let file_name = sanitize(
+            &new.file_name
+                .clone()
+                .filter(|name| !name.trim().is_empty())
+                .or(meta.file_name)
+                .unwrap_or_else(|| file_name_from_url(&meta.effective_url)),
+        );
+        let directory = new
+            .directory
+            .clone()
+            .unwrap_or_else(|| self.directory_for(&file_name));
+        Ok(DownloadPreview {
+            file_name,
+            size: meta.size,
+            resumable: meta.accepts_ranges,
+            directory,
+        })
     }
 
     pub async fn pause(&self, id: DownloadId) -> Result<(), EngineError> {

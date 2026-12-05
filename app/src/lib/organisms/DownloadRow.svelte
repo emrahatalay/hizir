@@ -6,6 +6,7 @@
   import StatusBadge from "../molecules/StatusBadge.svelte";
   import { formatBytes, progressRatio } from "../format/format";
   import { i18n, t } from "../i18n/index.svelte";
+  import { api } from "../api/client";
   import { errorMessage, perform } from "../stores/actions";
   import type { DownloadId } from "../api/bindings/DownloadId";
   import type { DisplayRow } from "../stores/downloads.svelte";
@@ -38,7 +39,14 @@
   );
 </script>
 
-<div class="row" title={row.url}>
+<!-- Double-click opens the IDM-style progress window. -->
+<div
+  class="row"
+  title={row.url}
+  role="row"
+  tabindex="-1"
+  ondblclick={() => api.showProgress(ids?.[0] ?? row.id)}
+>
   <div class="icon"><Icon name="file" size={18} /></div>
   <div class="main">
     <div class="top">

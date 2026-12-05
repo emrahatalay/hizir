@@ -76,5 +76,6 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
         engine,
         sink,
         media,
+        offers: Arc::default(),
     })
 }

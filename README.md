@@ -130,6 +130,15 @@ ulaşılamazsa ya da ayarlarda yakalama kapalıysa indirme tarayıcıda yeniden 
 pencerelerdeki indirmelere dokunulmaz. Bağlantılarda sağ tık menüsünde **Hızır ile indir** vardır,
 araç çubuğu simgesi yakalamayı açıp kapatır.
 
+### Bilgi ve ilerleme pencereleri
+
+IDM'deki gibi, tarayıcıdan gelen bir indirme başlamadan önce **Dosya indirme bilgisi** penceresi
+açılır: adres, sunucu, boyut, sürdürülebilirlik (paralel bağlantı desteği), dosya adı ve kayıt
+klasörü. Ad ve klasör değiştirilebilir; **İndirmeyi başlat**, **Sonra indir** (duraklatılmış
+ekler) ya da **Vazgeç**. İndirme başlayınca ayrı bir **ilerleme penceresi** açılır (boyut,
+indirilen, hız, kalan süre, bağlantı; duraklat/sürdür/iptal, bitince dosyayı aç). Listede bir
+satıra çift tıklamak da bu pencereyi açar. İkisi de Ayarlar → Ağ bölümünden kapatılabilir.
+
 ### Video ve ses indirme
 
 Sayfada bir `<video>` ya da `<audio>` oynatılınca üzerinde **Hızır ile indir** düğmesi çıkar.
