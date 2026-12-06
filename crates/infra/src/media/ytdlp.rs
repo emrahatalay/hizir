@@ -40,47 +40,76 @@ impl MediaResolver for YtDlpResolver {
 
     async fn resolve(&self, query: &MediaQuery) -> Result<ResolvedMedia, MediaError> {
         let program = self.tools.find(TOOL).ok_or(MediaError::ToolMissing(TOOL))?;
-        let mut command = Command::new(program);
-        command.args(["-J", "--no-playlist", "--no-warnings"]);
-        if let Some(agent) = header(&query.headers, "user-agent") {
-            command.arg("--user-agent").arg(agent);
-        }
         // The browser's sign-in (Instagram, age-restricted videos) goes in a private temporary
         // file, never on the command line where other processes could read it. Removed on drop.
         let jar = header(&query.headers, "cookie")
             .and_then(|cookies| cookie_jar(&query.url, cookies))
             .map(|text| write_jar(&text))
             .transpose()?;
-        if let Some(jar) = &jar {
-            command.arg("--cookies").arg(jar.path());
+        let Some(jar) = jar else {
+            return run(&program, query, None).await;
+        };
+        let signed_in = run(&program, query, Some(jar.path())).await;
+        drop(jar);
+        match signed_in {
+            // Signed-in YouTube clients sometimes get only storyboards; the same page often
+            // resolves fine anonymously. The first error is kept if that fails too.
+            Err(error @ (MediaError::Tool { .. } | MediaError::Unsupported(_))) => {
+                run(&program, query, None).await.map_err(|_| error)
+            }
+            other => other,
         }
-        command
-            .arg("--")
-            .arg(query.url.as_str())
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let output = tokio::time::timeout(TIMEOUT, command.output())
-            .await
-            .map_err(|_| tool_error("timed out"))?
-            .map_err(|error| tool_error(&error.to_string()))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let message = stderr
-                .lines()
-                .rev()
-                .find(|line| line.contains("ERROR"))
-                .or_else(|| stderr.lines().last())
-                .unwrap_or("failed");
-            return Err(tool_error(message.trim()));
-        }
-        let info: Info = serde_json::from_slice(&output.stdout)
-            .map_err(|error| tool_error(&format!("unexpected output: {error}")))?;
-        options(info, query)
     }
+}
+
+/// One `yt-dlp -J` call, with or without the browser's cookies.
+async fn run(
+    program: &std::path::Path,
+    query: &MediaQuery,
+    cookies: Option<&std::path::Path>,
+) -> Result<ResolvedMedia, MediaError> {
+    let mut command = Command::new(program);
+    // Hızır picks formats itself, so yt-dlp's own selection must not fail the dump, and a
+    // user config (e.g. `-f ...`) must not change it.
+    command.args([
+        "-J",
+        "--no-playlist",
+        "--no-warnings",
+        "--ignore-config",
+        "--ignore-no-formats-error",
+    ]);
+    if let Some(agent) = header(&query.headers, "user-agent") {
+        command.arg("--user-agent").arg(agent);
+    }
+    if let Some(cookies) = cookies {
+        command.arg("--cookies").arg(cookies);
+    }
+    command
+        .arg("--")
+        .arg(query.url.as_str())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let output = tokio::time::timeout(TIMEOUT, command.output())
+        .await
+        .map_err(|_| tool_error("timed out"))?
+        .map_err(|error| tool_error(&error.to_string()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message = stderr
+            .lines()
+            .rev()
+            .find(|line| line.contains("ERROR"))
+            .or_else(|| stderr.lines().last())
+            .unwrap_or("failed");
+        return Err(tool_error(message.trim()));
+    }
+    let info: Info = serde_json::from_slice(&output.stdout)
+        .map_err(|error| tool_error(&format!("unexpected output: {error}")))?;
+    options(info, query)
 }
 
 fn tool_error(message: &str) -> MediaError {
@@ -543,6 +572,55 @@ mod tests {
         let path = file.path().to_path_buf();
         drop(file);
         assert!(!path.exists());
+    }
+
+    /// A stand-in `yt-dlp`: signed in it lists only storyboards, as `YouTube` sometimes does for
+    /// logged-in clients; without cookies it lists real formats. Fails if format checks or user
+    /// config are left on.
+    #[cfg(unix)]
+    fn fake_ytdlp(dir: &std::path::Path) -> ToolFinder {
+        use std::os::unix::fs::PermissionsExt;
+        let sample = dir.join("sample.json");
+        std::fs::write(&sample, SAMPLE).unwrap();
+        let script = format!(
+            r#"#!/bin/sh
+case " $* " in *" --ignore-no-formats-error "*) ;; *) echo "ERROR: Requested format is not available" >&2; exit 1;; esac
+case " $* " in *" --ignore-config "*) ;; *) echo "ERROR: config read" >&2; exit 1;; esac
+case " $* " in
+  *" --cookies "*) echo '{{"title":"T","formats":[{{"format_id":"sb0","protocol":"mhtml","url":"https://i.test/sb","vcodec":"none","acodec":"none"}}]}}' ;;
+  *) cat '{}' ;;
+esac
+"#,
+            sample.display()
+        );
+        let tool = dir.join(TOOL);
+        std::fs::write(&tool, script).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ToolFinder::in_dirs(vec![dir.to_path_buf()])
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn signed_in_failure_retries_without_cookies() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytdlp = YtDlpResolver::new(fake_ytdlp(dir.path()));
+        let mut signed_in = query();
+        signed_in.headers.push(Header {
+            name: "Cookie".into(),
+            value: "SID=x".into(),
+        });
+        let media = ytdlp.resolve(&signed_in).await.unwrap();
+        assert_eq!(media.title, "Sample video");
+        assert_eq!(media.options.len(), 4);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn without_cookies_there_is_no_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytdlp = YtDlpResolver::new(fake_ytdlp(dir.path()));
+        let media = ytdlp.resolve(&query()).await.unwrap();
+        assert_eq!(media.title, "Sample video");
     }
 
     /// `HIZIR_YTDLP_JSON=dump.json cargo test -p hizir-infra real_dump -- --ignored --nocapture`
