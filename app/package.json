@@ -1,7 +1,7 @@
 {
   "name": "hizir-app",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Hızır: fast, open source download manager (desktop UI)",
   "license": "MIT",
   "repository": {
