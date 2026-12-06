@@ -526,6 +526,7 @@ mod tests {
         };
         let url = |s: &str| Url::parse(s).unwrap();
         let headers = settings.headers_for(&url("https://cdn.files.example.com/a"), &[]);
+        // Not a secret: base64 of "Aladdin:open sesame", the example credentials in RFC 7617.
         assert_eq!(headers[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
         assert_eq!(
             settings.headers_for(&url("https://badfiles.example.com/"), &[]),
