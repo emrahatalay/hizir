@@ -34,15 +34,24 @@ pub(crate) struct Sent {
 pub(crate) async fn run(inner: Arc<Inner>) {
     let mut count: u64 = 0;
     loop {
+        if inner.shutdown.is_cancelled() {
+            break;
+        }
         if !has_running(&inner) {
             idle(&inner).await;
+            if inner.shutdown.is_cancelled() {
+                break;
+            }
             inner.schedule().await;
             continue;
         }
         let mut interval = tokio::time::interval(TICK);
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         while has_running(&inner) {
-            interval.tick().await;
+            tokio::select! {
+                () = inner.shutdown.cancelled() => break,
+                _ = interval.tick() => {}
+            }
             count += 1;
             let checkpoint = count.is_multiple_of(CHECKPOINT_EVERY);
             on_tick(&inner, checkpoint);
@@ -87,11 +96,17 @@ async fn idle(inner: &Inner) {
     match wait {
         Some(wait) => {
             tokio::select! {
+                () = inner.shutdown.cancelled() => {}
                 () = inner.wake.notified() => {}
                 () = tokio::time::sleep(wait) => {}
             }
         }
-        None => inner.wake.notified().await,
+        None => {
+            tokio::select! {
+                () = inner.shutdown.cancelled() => {}
+                () = inner.wake.notified() => {}
+            }
+        }
     }
 }
 

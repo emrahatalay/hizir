@@ -118,6 +118,12 @@ async fn respond(bridge: &Bridge, request: Request) -> Response {
     let capture = engine.settings().capture_browser;
     match request {
         Request::Ping => Response::ok(capture),
+        Request::Show => {
+            if let Some(app) = &bridge.app {
+                crate::window::show_main(app);
+            }
+            Response::ok(capture)
+        }
         // The media button is an explicit click, so it works even with capture turned off.
         Request::Inspect(request) => match to_media_query(&request) {
             Ok(query) => match bridge.media.inspect(&query).await {
@@ -295,8 +301,10 @@ fn browser_headers(
     .collect()
 }
 
-/// Writes the browser manifests when the native host ships next to the app binary.
-fn register_native_host() {
+/// Writes the browser manifests when the native host ships next to the app binary. Called at
+/// start and when capture is turned on. Turning capture off keeps them: the extension still
+/// needs the host for the media button, and `Ping` tells it not to capture.
+pub fn register_native_host() {
     let host = std::env::current_exe().map(|exe| {
         exe.with_file_name(if cfg!(windows) {
             "hizir-native-host.exe"
@@ -408,8 +416,8 @@ mod tests {
             ports::EventSink,
         };
         use hizir_infra::{
-            FfmpegMuxer, HttpConfig, HttpFetcher, LocalStorage, SqliteStore, StandardDigests,
-            SystemClock, TokenBucketFactory, ToolFinder,
+            FfmpegMuxer, HttpConfig, HttpFetcher, LocalStorage, MemoryCredentialStore, SqliteStore,
+            StandardDigests, SystemClock, TokenBucketFactory, ToolFinder,
         };
         use hizir_native_host::{
             discovery,
@@ -456,6 +464,7 @@ mod tests {
                         .register(Arc::new(HttpFetcher::new(&HttpConfig::default()).unwrap())),
                     storage: Arc::new(LocalStorage),
                     store: store.clone(),
+                    credentials: Arc::new(MemoryCredentialStore::default()),
                     events: Arc::new(Events(sender)),
                     clock: Arc::new(SystemClock),
                     limiters: Arc::new(TokenBucketFactory),

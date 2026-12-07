@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dialogs",
+  "description": "Restricted permissions of the confirm, progress and link picker windows",
+  "windows": [
+    "confirm-*",
+    "progress-*",
+    "links-*"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open"
+  ]
+}

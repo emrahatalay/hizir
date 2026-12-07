@@ -77,7 +77,7 @@ Get the latest installers from **[Releases](https://github.com/emrahatalay/hizir
 | macOS Apple Silicon | `hizir-<version>-macos-arm64.dmg` |
 | macOS Intel | `hizir-<version>-macos-x64.dmg` |
 | Linux (x64) | `.AppImage`, `.deb` or `.rpm` |
-| Browser extension | `hizir-extension-<version>.zip` |
+| Browser extension | `hizir-extension-chrome-<version>.zip`, `hizir-extension-firefox-<version>.zip` |
 
 The builds are not code-signed yet. On macOS, if the app is reported as damaged, run
 `xattr -dr com.apple.quarantine /Applications/Hızır.app`. On Windows, choose
@@ -109,6 +109,9 @@ Video downloads use tools from your system: `brew install yt-dlp ffmpeg` (or
 - **Firefox / Zen:** open `about:debugging#/runtime/this-firefox`, choose
   **Load Temporary Add-on** and select `extension/manifest.json`. A temporary add-on is removed
   when the browser closes; a permanent install needs a Mozilla-signed build, which is planned.
+
+`extension/` loads in both families as is (each browser warns about the other's permission).
+`bun extension/build.mjs` writes store-ready copies to `dist/extension/{chrome,firefox}`.
 
 The app registers its native messaging host for installed browsers on every start
 (`hizir-native-host --install` does it by hand).

@@ -214,6 +214,7 @@ impl MediaService {
         let group = DownloadGroup {
             key: group_key(),
             name: output_name.clone(),
+            merge_error: None,
         };
         // Parts start paused so none can finish before its job is stored.
         let mut parts = Vec::with_capacity(plan.streams.len());
@@ -244,6 +245,7 @@ impl MediaService {
             parts: parts.clone(),
             directory,
             output_name,
+            error: None,
         };
         self.inner
             .deps
@@ -257,12 +259,31 @@ impl MediaService {
         Ok(parts)
     }
 
+    /// Manually retries combining a failed media job identified by any of its part downloads.
+    pub async fn retry(&self, part_id: DownloadId) -> Result<(), MediaError> {
+        let jobs = self
+            .inner
+            .deps
+            .jobs
+            .load_jobs()
+            .await
+            .map_err(|error| MediaError::Engine(error.to_string()))?;
+        let job = jobs
+            .into_iter()
+            .find(|job| job.parts.contains(&part_id))
+            .ok_or_else(|| MediaError::Engine("no media job waiting to combine".into()))?;
+        self.try_combine(job, true).await
+    }
+
     async fn on_finished(&self, id: DownloadId) {
         let Ok(jobs) = self.inner.deps.jobs.load_jobs().await else {
             return;
         };
-        for job in jobs.into_iter().filter(|job| job.parts.contains(&id)) {
-            self.try_combine(job).await;
+        for job in jobs
+            .into_iter()
+            .filter(|job| job.error.is_none() && job.parts.contains(&id))
+        {
+            let _ = self.try_combine(job, false).await;
         }
     }
 
@@ -270,27 +291,37 @@ impl MediaService {
         let Ok(jobs) = self.inner.deps.jobs.load_jobs().await else {
             return;
         };
+        let muxer_ready = self.inner.deps.muxer.available();
         for job in jobs {
-            self.try_combine(job).await;
+            // Skip previously failed jobs unless ffmpeg became available since the last run.
+            if job.error.is_some() && !muxer_ready {
+                continue;
+            }
+            let _ = self.try_combine(job, false).await;
         }
     }
 
-    /// Combines the job if every part is complete; forgets it if a part was removed.
-    async fn try_combine(&self, job: MediaJob) {
+    /// Combines the job if every part is complete; forgets it if a part was removed; keeps the
+    /// job and records `merge_error` if combining fails so the user can retry without
+    /// redownloading.
+    async fn try_combine(&self, job: MediaJob, manual: bool) -> Result<(), MediaError> {
         let engine = &self.inner.engine;
         let mut inputs = Vec::with_capacity(job.parts.len());
         for id in &job.parts {
             match engine.view(*id).await {
                 Ok(Some(view)) if view.state == DownloadState::Completed => {
-                    let Some(name) = view.file_name else { return };
+                    // No group: this download already is the combined file.
+                    let (Some(name), Some(_)) = (view.file_name, view.group) else {
+                        return Ok(());
+                    };
                     inputs.push(PathBuf::from(&view.directory).join(name));
                 }
                 // Still running, paused or failed: wait for the user or the next event.
-                Ok(Some(_)) | Err(_) => return,
+                Ok(Some(_)) | Err(_) => return Ok(()),
                 // A part was removed from the list: the job can never finish.
                 Ok(None) => {
                     let _ = self.inner.deps.jobs.delete_job(job.id).await;
-                    return;
+                    return Ok(());
                 }
             }
         }
@@ -301,19 +332,54 @@ impl MediaService {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(job.id)
         {
-            return;
+            return Ok(());
+        }
+        // The job list may have been read before another call combined and deleted this job;
+        // combining again would feed the combined file to the muxer as its own input.
+        let still_waiting = self
+            .inner
+            .deps
+            .jobs
+            .load_jobs()
+            .await
+            .is_ok_and(|jobs| jobs.iter().any(|stored| stored.id == job.id));
+        if !still_waiting {
+            self.inner
+                .combining
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&job.id);
+            return Ok(());
+        }
+        if job.error.is_some() || manual {
+            let _ = self.inner.deps.jobs.set_job_error(job.id, None).await;
+            engine.set_group_error(&job.parts, None).await;
         }
         let result = self.combine(&job, &inputs).await;
+        match &result {
+            Ok(()) => {
+                let _ = self.inner.deps.jobs.delete_job(job.id).await;
+            }
+            Err(error) => {
+                let message = error.to_string();
+                let _ = self
+                    .inner
+                    .deps
+                    .jobs
+                    .set_job_error(job.id, Some(&message))
+                    .await;
+                engine.set_group_error(&job.parts, Some(message)).await;
+                if !manual {
+                    (self.inner.deps.on_failure)(&job, error);
+                }
+            }
+        }
         self.inner
             .combining
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&job.id);
-        if let Err(error) = result {
-            // The parts stay on disk, so nothing the user downloaded is lost.
-            (self.inner.deps.on_failure)(&job, &error);
-        }
-        let _ = self.inner.deps.jobs.delete_job(job.id).await;
+        result
     }
 
     async fn combine(&self, job: &MediaJob, inputs: &[PathBuf]) -> Result<(), MediaError> {
@@ -370,6 +436,11 @@ impl EventSink for CompletionTap {
     fn lifecycle(&self, event: &LifecycleEvent) {
         if let LifecycleEvent::Upserted(view) = event
             && view.state == DownloadState::Completed
+            // Only parts trigger a merge; the combined file (no group) never does.
+            && view
+                .group
+                .as_ref()
+                .is_some_and(|group| group.merge_error.is_none())
         {
             let _ = self.finished.send(view.id);
         }
@@ -397,7 +468,7 @@ fn base_name(title: &str) -> String {
     if trimmed.is_empty() {
         "media".into()
     } else {
-        trimmed.to_string()
+        sanitize(trimmed)
     }
 }
 

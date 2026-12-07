@@ -7,8 +7,7 @@
 //! `hizir-native-host --install` / `--uninstall` registers it with the installed browsers.
 
 use std::{
-    io::{self, BufRead, BufReader, Write},
-    net::{Ipv4Addr, SocketAddr, TcpStream},
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -16,9 +15,8 @@ use std::{
 };
 
 use hizir_native_host::{
-    discovery::{self, Endpoint},
-    framing, install,
-    protocol::{Envelope, Request, Response},
+    discovery, framing, install,
+    protocol::{Request, Response},
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
@@ -82,6 +80,11 @@ fn forward(request: &Request) -> Response {
         return Response::error("no data directory");
     };
     let result = send(&dir, request).or_else(|_| {
+        // Serialize concurrent native-host spawns so only the first launches the app.
+        let _guard = discovery::lock_launch(&dir)?;
+        if let Ok(response) = send(&dir, request) {
+            return Ok(response);
+        }
         launch_app()?;
         wait_and_send(&dir, request)
     });
@@ -100,21 +103,7 @@ fn wait_and_send(dir: &Path, request: &Request) -> io::Result<Response> {
 }
 
 fn send(dir: &Path, request: &Request) -> io::Result<Response> {
-    let Endpoint { port, token } = discovery::read(dir)?;
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)?;
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    let mut line = serde_json::to_vec(&Envelope {
-        token,
-        request: request.clone(),
-    })
-    .map_err(io::Error::other)?;
-    line.push(b'\n');
-    stream.write_all(&line)?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply)?;
-    serde_json::from_str(&reply).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    discovery::send_request(dir, request, CONNECT_TIMEOUT, IO_TIMEOUT)
 }
 
 /// Starts the desktop app hidden. The host is installed next to the app binary.

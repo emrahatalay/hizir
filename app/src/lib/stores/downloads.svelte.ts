@@ -16,7 +16,7 @@ export type Sort = { column: SortColumn; descending: boolean };
 /** Decides which category a download belongs to (built-in rules plus the user's own). */
 export type Categorizer = (fileName: string, url: string) => string;
 /** `merging`: every part of a group finished and the tracks are being combined. */
-export type RowState = DownloadState | "merging";
+export type RowState = DownloadState | "merging" | "mergeFailed";
 /** What one line of the list shows: a download, or the parts of a group added up. */
 export type DisplayRow = Omit<Row, "state"> & { state: RowState };
 /** One line of the list: a single download, or every part of a group. */
@@ -29,6 +29,7 @@ const STATUS_ORDER: RowState[] = [
   "queued",
   "paused",
   "failed",
+  "mergeFailed",
   "cancelled",
   "completed",
 ];
@@ -36,24 +37,31 @@ const progressRatioOf = (row: DisplayRow) =>
   row.size ? Math.min(1, row.downloaded / row.size) : 0;
 const FINISHED: DownloadState[] = ["completed", "cancelled"];
 
-export const isFinished = (state: RowState) => state !== "merging" && FINISHED.includes(state);
+export const isFinished = (state: RowState) =>
+  state !== "merging" && state !== "mergeFailed" && FINISHED.includes(state);
 
 /** The state a group shows: a failure or activity in any part wins over the others. */
-export function groupState(states: DownloadState[]): RowState {
+export function groupState(states: DownloadState[], mergeFailed = false): RowState {
   for (const state of ["failed", "running", "queued", "paused"] as const) {
     if (states.includes(state)) return state;
   }
-  return states.every((state) => state === "completed") ? "merging" : "cancelled";
+  if (!states.every((state) => state === "completed")) return "cancelled";
+  return mergeFailed ? "mergeFailed" : "merging";
 }
 
 /** Adds up the parts of a group into one row named after the combined file. */
 export function aggregate(parts: Row[]): DisplayRow {
   const first = parts[0];
   const sizes = parts.map((part) => part.size);
+  const mergeError = parts.find((part) => part.group?.mergeError)?.group?.mergeError;
   return {
     ...first,
     fileName: first.group?.name ?? first.fileName,
-    state: groupState(parts.map((part) => part.state)),
+    group: first.group ? { ...first.group, mergeError } : null,
+    state: groupState(
+      parts.map((part) => part.state),
+      Boolean(mergeError),
+    ),
     error: parts.find((part) => part.error)?.error ?? null,
     size: sizes.every((size) => size !== null)
       ? sizes.reduce<number>((total, size) => total + (size ?? 0), 0)
@@ -145,7 +153,33 @@ export class DownloadStore {
     return keyed.map((entry) => entry.item);
   });
 
-  selectedItems: Item[] = $derived(this.items.filter((item) => this.selection.includes(item.key)));
+  /** The selection as a set: rows ask `isSelected` on every render, and Cmd+A selects them all.
+   *  Rebuilt from `selection`, never mutated, so it needs no reactive set. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  selectedKeys: ReadonlySet<string> = $derived(new Set(this.selection));
+
+  selectedItems: Item[] = $derived(this.items.filter((item) => this.selectedKeys.has(item.key)));
+
+  /** Line counts of every sidebar section, built in one pass over the list. */
+  counts: ReadonlyMap<Section, number> = $derived.by(() => {
+    // A local tally inside a derived computation; nothing renders from it directly.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const counts = new Map<Section, number>();
+    const bump = (section: Section) => counts.set(section, (counts.get(section) ?? 0) + 1);
+    for (const item of this.allItems) {
+      const finished = isFinished(this.itemState(item));
+      const first = this.rows[item.ids[0]];
+      bump("all");
+      bump(finished ? "finished" : "unfinished");
+      bump(`category:${this.categorize(this.#name(item), first?.url ?? "")}`);
+      if (!finished) bump(`queue:${first?.queue ?? 0}`);
+    }
+    return counts;
+  });
+
+  isSelected(key: string): boolean {
+    return this.selectedKeys.has(key);
+  }
 
   inSection(item: Item, section: Section): boolean {
     const state = this.itemState(item);
@@ -163,13 +197,13 @@ export class DownloadStore {
   }
 
   count(section: Section): number {
-    return this.allItems.filter((item) => this.inSection(item, section)).length;
+    return this.counts.get(section) ?? 0;
   }
 
   /** Click selects one line; Cmd/Ctrl toggles; Shift extends from the anchor. */
   select(key: string, mode: "only" | "toggle" | "range" = "only"): void {
     if (mode === "toggle") {
-      this.selection = this.selection.includes(key)
+      this.selection = this.selectedKeys.has(key)
         ? this.selection.filter((other) => other !== key)
         : [...this.selection, key];
       this.anchor = key;
@@ -241,7 +275,11 @@ export class DownloadStore {
     if (item.ids.length === 1 && !this.rows[item.ids[0]]?.group) {
       return this.rows[item.ids[0]].state;
     }
-    return groupState(item.ids.map((id) => this.rows[id].state));
+    const mergeFailed = item.ids.some((id) => Boolean(this.rows[id]?.group?.mergeError));
+    return groupState(
+      item.ids.map((id) => this.rows[id].state),
+      mergeFailed,
+    );
   }
 
   async load(): Promise<void> {

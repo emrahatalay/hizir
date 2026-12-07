@@ -27,6 +27,7 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "phase", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, rename = "UpdatePhase"))]
 pub enum Phase {
     Idle,
     Checking,
@@ -36,7 +37,9 @@ pub enum Phase {
     },
     Installing {
         version: String,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
         received: u64,
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
         total: Option<u64>,
     },
     Failed {
@@ -47,6 +50,7 @@ pub enum Phase {
 /// What the settings page shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct UpdateStatus {
     pub current: String,
     /// False for development builds and Linux packages other than `AppImage`.
@@ -242,6 +246,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         tracing::error!(%error, "installing the update failed");
     }
     // The engine is stopped either way: start again, on the new version if it was installed.
+    crate::release_instance_lock();
     app.restart();
 }
 

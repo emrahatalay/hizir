@@ -8,7 +8,7 @@
   let { logins = $bindable() }: { logins: SiteLogin[] } = $props();
 
   function add(): void {
-    logins.push({ host: "", username: "", password: "" });
+    logins.push({ host: "", username: "", password: "", hasPassword: false });
   }
 </script>
 
@@ -31,7 +31,7 @@
       <Input
         type="password"
         bind:value={login.password}
-        placeholder={t("logins.password")}
+        placeholder={login.hasPassword ? t("logins.passwordSaved") : t("logins.password")}
         aria-label={t("logins.password")}
         autocomplete="new-password"
       />

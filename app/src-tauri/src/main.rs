@@ -16,10 +16,29 @@ mod tray;
 mod update;
 mod window;
 
-use std::sync::Arc;
+use std::{
+    fs::File,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant},
+};
 
 use hizir_core::app::Engine;
+use hizir_native_host::{discovery, protocol::Request};
 use tauri::{Manager, RunEvent};
+
+/// Holds `<app_data_dir>/instance.lock` for the lifetime of the primary desktop process.
+static INSTANCE_LOCK: Mutex<Option<File>> = Mutex::new(None);
+
+/// Frees the instance lock just before `app.restart()`: the new process starts before this one
+/// exits and would otherwise find the lock taken and quit.
+pub fn release_instance_lock() {
+    drop(
+        INSTANCE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take(),
+    );
+}
 
 /// Shared with every command.
 #[derive(Debug)]
@@ -27,10 +46,14 @@ pub struct AppState {
     pub engine: Engine,
     pub sink: Arc<sink::TauriSink>,
     pub media: hizir_core::app::MediaService,
+    pub ytdlp: Arc<hizir_infra::YtDlpResolver>,
+    pub tray: OnceLock<tray::TrayMenu>,
     pub offers: std::sync::Arc<flow::Offers>,
     pub link_offers: std::sync::Arc<flow::LinkOffers>,
     /// Reads pages for the site grabber (same HTTP client as downloads).
     pub pages: std::sync::Arc<hizir_infra::HttpFetcher>,
+    /// The running site grab (its number and token), so a new one or Cancel can stop it.
+    pub grab_cancel: std::sync::Mutex<Option<(u64, tokio_util::sync::CancellationToken)>>,
     pub updates: std::sync::Arc<update::Updates>,
 }
 
@@ -55,13 +78,16 @@ fn main() {
             Some(vec!["--hidden"]),
         ))
         .setup(|app| {
+            let hidden = std::env::args().any(|arg| arg == "--hidden");
+            ensure_single_instance(app.handle(), hidden)?;
             let state = composition::build(app.handle())?;
             ipc::serve(app.handle(), state.engine.clone(), state.media.clone());
-            tray::create(app.handle(), &state)?;
+            let tray_menu = tray::create(app.handle(), &state)?;
+            let _ = state.tray.set(tray_menu);
             app.manage(state);
             update::start(app.handle());
             // `--hidden` starts in the tray only (login items, background measurements).
-            if std::env::args().any(|arg| arg == "--hidden") {
+            if hidden {
                 window::on_destroyed(app.handle());
             } else {
                 window::show_main(app.handle());
@@ -75,8 +101,11 @@ fn main() {
             commands::pause,
             commands::resume,
             commands::restart,
+            commands::retry_merge,
             commands::cancel,
             commands::remove,
+            commands::open_download,
+            commands::reveal_download,
             commands::set_speed_limit,
             commands::get_settings,
             commands::save_settings,
@@ -90,6 +119,7 @@ fn main() {
             commands::download_details,
             commands::download_quota,
             commands::grab_site,
+            commands::cancel_grab,
             commands::get_autostart,
             commands::set_autostart,
             commands::set_queue,
@@ -156,4 +186,36 @@ fn on_event(handle: &tauri::AppHandle, event: RunEvent) {
         RunEvent::Exit => ipc::shutdown(),
         _ => {}
     }
+}
+
+/// Ensures at most one Hızır desktop process touches `hizir.db` and `ipc.json`.
+/// When another instance is already running, asks it to focus the main window (unless `--hidden`)
+/// and exits cleanly.
+fn ensure_single_instance(
+    app: &tauri::AppHandle,
+    hidden: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = app.path().app_data_dir()?;
+    if let Some(lock) = discovery::try_lock_instance(&dir)? {
+        *INSTANCE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(lock);
+        return Ok(());
+    }
+    if !hidden {
+        // The running instance may still be starting its IPC listener.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while discovery::send_request(
+            &dir,
+            &Request::Show,
+            Duration::from_millis(300),
+            Duration::from_secs(2),
+        )
+        .is_err()
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    std::process::exit(0);
 }

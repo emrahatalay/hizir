@@ -17,7 +17,7 @@
   const tone = $derived(
     row.state === "completed"
       ? "success"
-      : row.state === "failed"
+      : row.state === "failed" || row.state === "mergeFailed"
         ? "danger"
         : row.state === "paused"
           ? "warning"
@@ -26,14 +26,14 @@
             : "muted",
   );
   const ratio = $derived(
-    row.state === "completed" || row.state === "merging"
+    row.state === "completed" || row.state === "merging" || row.state === "mergeFailed"
       ? 1
       : progressRatio(row.downloaded, row.size),
   );
   const sizeText = $derived(
     row.size === null
       ? `${formatBytes(row.downloaded, i18n.language)} · ${t("row.unknownSize")}`
-      : row.state === "completed" || row.state === "merging"
+      : row.state === "completed" || row.state === "merging" || row.state === "mergeFailed"
         ? formatBytes(row.size, i18n.language)
         : `${formatBytes(row.downloaded, i18n.language)} / ${formatBytes(row.size, i18n.language)}`,
   );
@@ -63,6 +63,8 @@
         {/if}
       {:else if row.state === "failed" && row.error}
         <span class="error">{errorMessage(row.error, t)}</span>
+      {:else if row.state === "mergeFailed" && row.group?.mergeError}
+        <span class="error">{row.group.mergeError}</span>
       {/if}
     </div>
   </div>

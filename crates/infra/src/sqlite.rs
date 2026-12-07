@@ -4,8 +4,9 @@
 //! one thread, fed through a channel, is simpler than an async driver and never blocks Tokio.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Arc, Mutex, PoisonError, mpsc},
     thread,
 };
 
@@ -64,6 +65,7 @@ const MIGRATIONS: &[&str] = &[
 ",
     "ALTER TABLE downloads ADD COLUMN download_group TEXT;",
     "ALTER TABLE downloads ADD COLUMN queue INTEGER NOT NULL DEFAULT 0;",
+    "ALTER TABLE media_jobs ADD COLUMN error TEXT;",
 ];
 
 const RECORD_COLUMNS: &str = "id, sources, headers, directory, file_name, state, error, size, \
@@ -72,7 +74,13 @@ const RECORD_COLUMNS: &str = "id, sources, headers, directory, file_name, state,
 
 #[derive(Debug, Clone)]
 pub struct SqliteStore {
-    jobs: mpsc::Sender<Job>,
+    inner: Arc<SqliteInner>,
+}
+
+#[derive(Debug)]
+struct SqliteInner {
+    jobs: Mutex<Option<mpsc::Sender<Job>>>,
+    worker: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 impl SqliteStore {
@@ -95,23 +103,37 @@ impl SqliteStore {
             .map_err(backend)?;
         migrate(&mut connection).map_err(backend)?;
         let (jobs, receiver) = mpsc::channel::<Job>();
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("hizir-sqlite".into())
             .spawn(move || {
                 for job in receiver {
                     job(&mut connection);
                 }
+                let _ =
+                    connection.execute_batch("PRAGMA optimize; PRAGMA wal_checkpoint(PASSIVE);");
             })
             .map_err(backend)?;
-        Ok(Self { jobs })
+        Ok(Self {
+            inner: Arc::new(SqliteInner {
+                jobs: Mutex::new(Some(jobs)),
+                worker: Mutex::new(Some(worker)),
+            }),
+        })
     }
 
     async fn call<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<T, StoreError> {
+        let sender = self
+            .inner
+            .jobs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or_else(|| StoreError::Backend("database is closed".into()))?;
         let (reply, result) = oneshot::channel();
-        self.jobs
+        sender
             .send(Box::new(move |connection| {
                 let _ = reply.send(work(connection));
             }))
@@ -231,8 +253,31 @@ impl StateStore for SqliteStore {
                 .prepare(&sql)?
                 .query_map([], read_record)?
                 .collect::<rusqlite::Result<_>>()?;
+            if records.is_empty() {
+                return Ok(records);
+            }
+            let mut segments_by_id: HashMap<DownloadId, Vec<ByteRange>> = HashMap::new();
+            let mut statement = connection.prepare_cached(
+                "SELECT s.download_id, s.start, s.end \
+                 FROM segments s \
+                 JOIN downloads d ON d.id = s.download_id \
+                 WHERE d.state NOT IN ('completed', 'cancelled') \
+                 ORDER BY s.download_id, s.start",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    DownloadId(row.get(0)?),
+                    ByteRange::new(from_sql(row.get(1)?), from_sql(row.get(2)?)),
+                ))
+            })?;
+            for row in rows {
+                let (id, range) = row?;
+                segments_by_id.entry(id).or_default().push(range);
+            }
             for record in &mut records {
-                record.remaining = read_segments(connection, record.id)?;
+                if let Some(remaining) = segments_by_id.remove(&record.id) {
+                    record.remaining = remaining;
+                }
             }
             Ok(records)
         })
@@ -269,8 +314,22 @@ impl StateStore for SqliteStore {
                     |row| row.get(0),
                 )
                 .optional()?;
-            // Unknown or broken settings fall back to defaults instead of blocking startup.
-            Ok(value.and_then(|json| serde_json::from_str(&json).ok()))
+            let Some(json) = value else {
+                return Ok(None);
+            };
+            // Broken settings are backed up and logged instead of silently disappearing.
+            match serde_json::from_str::<Settings>(&json) {
+                Ok(settings) => Ok(Some(settings)),
+                Err(error) => {
+                    tracing::warn!(%error, "invalid settings JSON in sqlite; backed up to settings_corrupt");
+                    let _ = connection.execute(
+                        "INSERT INTO settings (key, value) VALUES ('settings_corrupt', ?1) \
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        [json],
+                    );
+                    Ok(None)
+                }
+            }
         })
         .await
     }
@@ -288,6 +347,53 @@ impl StateStore for SqliteStore {
         })
         .await
     }
+
+    async fn load_flag(&self, key: &str) -> Result<bool, StoreError> {
+        let key = format!("flag:{key}");
+        self.call(move |connection| {
+            connection
+                .query_row("SELECT 1 FROM settings WHERE key = ?1", [key], |_| Ok(()))
+                .optional()
+                .map(|found| found.is_some())
+        })
+        .await
+    }
+
+    async fn save_flag(&self, key: &str) -> Result<(), StoreError> {
+        let key = format!("flag:{key}");
+        self.call(move |connection| {
+            connection
+                .execute(
+                    "INSERT INTO settings (key, value) VALUES (?1, '1') \
+                     ON CONFLICT(key) DO NOTHING",
+                    [key],
+                )
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn close(&self) {
+        let sender = self
+            .inner
+            .jobs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(sender);
+        let worker = self
+            .inner
+            .worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(worker) = worker {
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = worker.join();
+            })
+            .await;
+        }
+    }
 }
 
 #[async_trait]
@@ -297,12 +403,26 @@ impl MediaJobStore for SqliteStore {
         let parts = serde_json::to_string(&parts).map_err(backend)?;
         let directory = job.directory.to_string_lossy().into_owned();
         let output_name = job.output_name.clone();
+        let error = job.error.clone();
         self.call(move |connection| {
             connection.execute(
-                "INSERT INTO media_jobs (parts, directory, output_name) VALUES (?1, ?2, ?3)",
-                params![parts, directory, output_name],
+                "INSERT INTO media_jobs (parts, directory, output_name, error) VALUES (?1, ?2, ?3, ?4)",
+                params![parts, directory, output_name, error],
             )?;
             Ok(connection.last_insert_rowid())
+        })
+        .await
+    }
+
+    async fn set_job_error(&self, id: i64, error: Option<&str>) -> Result<(), StoreError> {
+        let error = error.map(str::to_owned);
+        self.call(move |connection| {
+            connection
+                .execute(
+                    "UPDATE media_jobs SET error = ?1 WHERE id = ?2",
+                    params![error, id],
+                )
+                .map(drop)
         })
         .await
     }
@@ -320,7 +440,7 @@ impl MediaJobStore for SqliteStore {
         let rows = self
             .call(|connection| {
                 let mut statement = connection.prepare(
-                    "SELECT id, parts, directory, output_name FROM media_jobs ORDER BY id",
+                    "SELECT id, parts, directory, output_name, error FROM media_jobs ORDER BY id",
                 )?;
                 let rows = statement
                     .query_map([], |row| {
@@ -329,6 +449,7 @@ impl MediaJobStore for SqliteStore {
                             row.get::<_, String>(1)?,
                             row.get::<_, String>(2)?,
                             row.get::<_, String>(3)?,
+                            row.get::<_, Option<String>>(4)?,
                         ))
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -338,13 +459,14 @@ impl MediaJobStore for SqliteStore {
         // A row that no longer parses is skipped rather than blocking every other job.
         Ok(rows
             .into_iter()
-            .filter_map(|(id, parts, directory, output_name)| {
+            .filter_map(|(id, parts, directory, output_name, error)| {
                 let parts: Vec<i64> = serde_json::from_str(&parts).ok()?;
                 Some(MediaJob {
                     id,
                     parts: parts.into_iter().map(DownloadId).collect(),
                     directory: PathBuf::from(directory),
                     output_name,
+                    error,
                 })
             })
             .collect())
@@ -540,11 +662,50 @@ mod tests {
             parts: vec![DownloadId(3), DownloadId(4)],
             directory: PathBuf::from("/downloads/Video"),
             output_name: "Clip.mp4".into(),
+            error: None,
         };
         let id = store.insert_job(&job).await.unwrap();
         let loaded = store.load_jobs().await.unwrap();
-        assert_eq!(loaded, [MediaJob { id, ..job }]);
+        assert_eq!(loaded, [MediaJob { id, ..job.clone() }]);
+        store
+            .set_job_error(id, Some("ffmpeg missing"))
+            .await
+            .unwrap();
+        assert_eq!(
+            store.load_jobs().await.unwrap()[0].error.as_deref(),
+            Some("ffmpeg missing")
+        );
         store.delete_job(id).await.unwrap();
         assert_eq!(store.load_jobs().await.unwrap(), Vec::<MediaJob>::new());
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn corrupt_settings_are_backed_up_instead_of_silently_dropped() {
+        let store = SqliteStore::in_memory().unwrap();
+        store
+            .call(|connection| {
+                connection
+                    .execute(
+                        "INSERT INTO settings (key, value) VALUES ('settings', '{not-json')",
+                        [],
+                    )
+                    .map(drop)
+            })
+            .await
+            .unwrap();
+        assert_eq!(store.load_settings().await.unwrap(), None);
+        let backup: String = store
+            .call(|connection| {
+                connection.query_row(
+                    "SELECT value FROM settings WHERE key = 'settings_corrupt'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(backup, "{not-json");
+        store.close().await;
     }
 }

@@ -18,11 +18,11 @@ pub use details::{
 };
 pub use download::{
     Checkpoint, Checksum, Connections, DownloadGroup, DownloadId, DownloadPreview, DownloadRecord,
-    DownloadView, HashAlgorithm, NewDownload,
+    DownloadView, HashAlgorithm, NewDownload, PARTIAL_EXTENSION, partial_file_name,
 };
 pub use error::{EngineError, FailureReason, FetchError, StorageError, StoreError};
 pub use events::{LifecycleEvent, ProgressPatch};
-pub use grabber::{FoundLink, GrabOptions, extract_links, looks_like_page};
+pub use grabber::{FoundLink, GrabOptions, GrabProgress, extract_links, looks_like_page};
 pub use media::{
     ChoiceKind, ChoiceNote, MediaChoice, MediaError, MediaInfo, MediaJob, MediaKind, MediaOption,
     MediaPlan, MediaQuery, MediaStream, ResolvedMedia,

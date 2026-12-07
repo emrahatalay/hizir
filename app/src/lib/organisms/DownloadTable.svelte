@@ -57,14 +57,14 @@
 
   function onrowmenu(event: MouseEvent, item: Item): void {
     event.preventDefault();
-    if (!downloads.selection.includes(item.key)) downloads.select(item.key);
+    if (!downloads.isSelected(item.key)) downloads.select(item.key);
     menu = { x: event.clientX, y: event.clientY, items: rowMenu(downloads.selectedItems) };
   }
 
   /** Finished files of the selection leave the window as real files (Finder, mail...). */
   function ondragstart(event: DragEvent, item: Item): void {
     event.preventDefault();
-    if (!downloads.selection.includes(item.key)) downloads.select(item.key);
+    if (!downloads.isSelected(item.key)) downloads.select(item.key);
     const paths = downloads.selectedItems
       .filter((entry) => downloads.itemState(entry) === "completed")
       .map((entry) => downloads.display(entry))
@@ -141,7 +141,7 @@
   }
 
   const ratioOf = (row: DisplayRow) =>
-    row.state === "completed" || row.state === "merging"
+    row.state === "completed" || row.state === "merging" || row.state === "mergeFailed"
       ? 1
       : progressRatio(row.downloaded, row.size);
   const percentOf = (row: DisplayRow) =>
@@ -210,11 +210,11 @@
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div
                 class="tr"
-                class:selected={downloads.selection.includes(item.key)}
+                class:selected={downloads.isSelected(item.key)}
                 class:finished={isFinished(row.state)}
                 role="row"
                 tabindex="-1"
-                aria-selected={downloads.selection.includes(item.key)}
+                aria-selected={downloads.isSelected(item.key)}
                 title={row.url}
                 style:grid-template-columns={columns.template}
                 draggable={row.state === "completed"}
@@ -236,6 +236,8 @@
                         <span class="percent">{percentOf(row)}</span>
                       {:else if row.state === "failed" && row.error}
                         <span class="ellipsis error">{errorMessage(row.error, t)}</span>
+                      {:else if row.state === "mergeFailed" && row.group?.mergeError}
+                        <span class="ellipsis error">{row.group.mergeError}</span>
                       {:else}
                         <StatusBadge state={row.state} />
                       {/if}

@@ -2,7 +2,13 @@
 //! direct URLs; Hızır's own engine downloads them over parallel connections and `ffmpeg`
 //! combines the video and audio tracks.
 
-use std::{collections::HashMap, io::Write, process::Stdio, time::Duration};
+use std::{
+    collections::HashMap,
+    io::Write,
+    process::Stdio,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use hizir_core::{
@@ -24,11 +30,28 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 #[derive(Debug, Clone)]
 pub struct YtDlpResolver {
     tools: ToolFinder,
+    proxy: Arc<Mutex<Option<String>>>,
 }
 
 impl YtDlpResolver {
     pub fn new(tools: ToolFinder) -> Self {
-        Self { tools }
+        Self {
+            tools,
+            proxy: Arc::default(),
+        }
+    }
+
+    pub fn set_proxy(&self, proxy: Option<String>) {
+        *self.proxy.lock().unwrap_or_else(PoisonError::into_inner) = proxy
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+    }
+
+    fn current_proxy(&self) -> Option<String> {
+        self.proxy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -40,6 +63,7 @@ impl MediaResolver for YtDlpResolver {
 
     async fn resolve(&self, query: &MediaQuery) -> Result<ResolvedMedia, MediaError> {
         let program = self.tools.find(TOOL).ok_or(MediaError::ToolMissing(TOOL))?;
+        let proxy = self.current_proxy();
         // The browser's sign-in (Instagram, age-restricted videos) goes in a private temporary
         // file, never on the command line where other processes could read it. Removed on drop.
         let jar = header(&query.headers, "cookie")
@@ -47,15 +71,17 @@ impl MediaResolver for YtDlpResolver {
             .map(|text| write_jar(&text))
             .transpose()?;
         let Some(jar) = jar else {
-            return run(&program, query, None).await;
+            return run(&program, query, None, proxy.as_deref()).await;
         };
-        let signed_in = run(&program, query, Some(jar.path())).await;
+        let signed_in = run(&program, query, Some(jar.path()), proxy.as_deref()).await;
         drop(jar);
         match signed_in {
             // Signed-in YouTube clients sometimes get only storyboards; the same page often
             // resolves fine anonymously. The first error is kept if that fails too.
             Err(error @ (MediaError::Tool { .. } | MediaError::Unsupported(_))) => {
-                run(&program, query, None).await.map_err(|_| error)
+                run(&program, query, None, proxy.as_deref())
+                    .await
+                    .map_err(|_| error)
             }
             other => other,
         }
@@ -67,6 +93,7 @@ async fn run(
     program: &std::path::Path,
     query: &MediaQuery,
     cookies: Option<&std::path::Path>,
+    proxy: Option<&str>,
 ) -> Result<ResolvedMedia, MediaError> {
     let mut command = Command::new(program);
     // Hızır picks formats itself, so yt-dlp's own selection must not fail the dump, and a
@@ -78,6 +105,9 @@ async fn run(
         "--ignore-config",
         "--ignore-no-formats-error",
     ]);
+    if let Some(proxy) = proxy {
+        command.arg("--proxy").arg(proxy);
+    }
     if let Some(agent) = header(&query.headers, "user-agent") {
         command.arg("--user-agent").arg(agent);
     }

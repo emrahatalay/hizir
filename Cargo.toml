@@ -3,13 +3,31 @@ resolver = "3"
 members = ["crates/*", "tests", "app/src-tauri"]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT"
 publish = false
 authors = ["Emrah Atalay"]
 repository = "https://github.com/emrahatalay/hizir"
+
+[workspace.dependencies]
+# Shared versions; members opt into features. Internal crates have no version: nothing is published.
+hizir-core = { path = "crates/core" }
+hizir-infra = { path = "crates/infra" }
+hizir-native-host = { path = "crates/native-host" }
+async-trait = "0.1.92"
+bytes = "1.12.2"
+futures-core = "0.3.34"
+serde = "1.0.229"
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", default-features = false }
+tokio-util = { version = "0.7.20", default-features = false }
+tracing = "0.1.44"
+ts-rs = { version = "12.0.1", features = ["serde-compat"] }
+url = "2.5.9"
 
 [workspace.lints.rust]
 # `deny` rather than `forbid`: the one justified exception (macOS App Nap) opts out locally.

@@ -72,6 +72,7 @@
   const statusText = $derived.by(() => {
     if (!row) return "";
     if (row.state === "failed") return row.error ? errorMessage(row.error, t) : t("state.failed");
+    if (row.state === "mergeFailed") return row.group?.mergeError ?? t("status.mergeFailed");
     if (row.state !== "running") return t(`status.${row.state}`);
     switch (details?.phase) {
       case "retrying":
@@ -98,7 +99,7 @@
   const ratio = $derived(
     !row
       ? 0
-      : row.state === "completed" || row.state === "merging"
+      : row.state === "completed" || row.state === "merging" || row.state === "mergeFailed"
         ? 1
         : progressRatio(row.downloaded, row.size),
   );

@@ -3,7 +3,8 @@
   import type { RowState } from "../stores/downloads.svelte";
   import { t } from "../i18n/index.svelte";
 
-  export type Action = "pause" | "resume" | "restart" | "cancel" | "remove" | "open" | "reveal";
+  export type Action =
+    "pause" | "resume" | "restart" | "retryMerge" | "cancel" | "remove" | "open" | "reveal";
 
   let { state, onaction }: { state: RowState; onaction: (action: Action) => void } = $props();
 </script>
@@ -51,9 +52,25 @@
       onclick={() => onaction("reveal")}
     />
   {/if}
+  {#if state === "mergeFailed"}
+    <Button
+      variant="ghost"
+      iconOnly
+      icon="restart"
+      label={t("action.retryMerge")}
+      onclick={() => onaction("retryMerge")}
+    />
+    <Button
+      variant="ghost"
+      iconOnly
+      icon="folder"
+      label={t("action.reveal")}
+      onclick={() => onaction("reveal")}
+    />
+  {/if}
   {#if state === "merging"}
     <!-- Nothing to control while ffmpeg combines the tracks (a few seconds). -->
-  {:else if state === "completed" || state === "cancelled"}
+  {:else if state === "completed" || state === "cancelled" || state === "mergeFailed"}
     <Button
       variant="ghost"
       iconOnly

@@ -17,8 +17,8 @@ use hizir_core::{
     ports::EventSink,
 };
 use hizir_infra::{
-    HttpConfig, HttpFetcher, LocalStorage, SqliteStore, StandardDigests, SystemClock,
-    TokenBucketFactory,
+    HttpConfig, HttpFetcher, LocalStorage, MemoryCredentialStore, SqliteStore, StandardDigests,
+    SystemClock, TokenBucketFactory,
 };
 use tokio::sync::mpsc;
 use url::Url;
@@ -126,6 +126,7 @@ async fn run(options: Options) -> Result<(), String> {
         fetchers: FetcherRegistry::default().register(Arc::new(fetcher)),
         storage: Arc::new(LocalStorage),
         store: Arc::new(SqliteStore::in_memory().map_err(|error| error.to_string())?),
+        credentials: Arc::new(MemoryCredentialStore::default()),
         events: Arc::new(Console { events: sender }),
         clock: Arc::new(SystemClock),
         limiters: Arc::new(TokenBucketFactory),

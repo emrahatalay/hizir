@@ -36,6 +36,7 @@ pub trait Muxer: Send + Sync {
 pub trait MediaJobStore: Send + Sync {
     /// `job.id` is ignored; the assigned id is returned.
     async fn insert_job(&self, job: &MediaJob) -> Result<i64, StoreError>;
+    async fn set_job_error(&self, id: i64, error: Option<&str>) -> Result<(), StoreError>;
     async fn delete_job(&self, id: i64) -> Result<(), StoreError>;
     async fn load_jobs(&self) -> Result<Vec<MediaJob>, StoreError>;
 }

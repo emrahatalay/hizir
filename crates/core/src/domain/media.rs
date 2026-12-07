@@ -113,6 +113,8 @@ pub struct MediaJob {
     pub parts: Vec<DownloadId>,
     pub directory: PathBuf,
     pub output_name: String,
+    /// Last muxer failure, if combining failed and awaits a manual retry.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

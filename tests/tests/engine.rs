@@ -305,3 +305,57 @@ async fn preview_reports_name_size_and_folder_without_adding() {
     assert_eq!(preview.file_name, "renamed.bin");
     assert!(!preview.resumable);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn uses_hizir_partial_file_until_completed_and_prevents_name_races() {
+    let server = TestServer::start().await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut harness = start(
+        directory.path(),
+        &directory.path().join("db.sqlite"),
+        settings(directory.path()),
+    )
+    .await;
+    let size = 4 * MIB;
+    let id = harness
+        .add(server.url(size, "atomic.bin", "rate=1000000"))
+        .await;
+    harness.wait_for_progress(id, MIB).await;
+    harness.engine.pause(id).await.unwrap();
+    harness.wait_for(id, DownloadState::Paused).await;
+    assert!(
+        directory.path().join("atomic.bin.hizir").exists(),
+        "partial file must carry .hizir extension"
+    );
+    assert!(
+        !directory.path().join("atomic.bin").exists(),
+        "final file must not exist before completion"
+    );
+    harness.engine.resume(id).await.unwrap();
+    let done = harness.wait_for(id, DownloadState::Completed).await;
+    assert_eq!(done.file_name.as_deref(), Some("atomic.bin"));
+    assert!(directory.path().join("atomic.bin").exists());
+    assert!(!directory.path().join("atomic.bin.hizir").exists());
+    assert_eq!(file_sha256(&done), expected_sha256(size, 0));
+
+    // Concurrent downloads with identical desired file names must reserve unique names atomically.
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        ids.push(harness.add(server.url(MIB, "dup.bin", "")).await);
+    }
+    let mut names = Vec::new();
+    for dup_id in ids {
+        let view = loop {
+            let current = harness.engine.view(dup_id).await.unwrap().unwrap();
+            if current.state == DownloadState::Completed {
+                break current;
+            }
+            assert_ne!(current.state, DownloadState::Failed, "{:?}", current.error);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        };
+        assert_eq!(file_sha256(&view), expected_sha256(MIB, 0));
+        names.push(view.file_name.unwrap());
+    }
+    names.sort();
+    assert_eq!(names, ["dup (1).bin", "dup (2).bin", "dup.bin"]);
+}

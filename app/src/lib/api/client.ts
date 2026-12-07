@@ -4,10 +4,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { DownloadDetails } from "./bindings/DownloadDetails";
 import type { QuotaStatus } from "./bindings/QuotaStatus";
 import type { GrabOptions } from "./bindings/GrabOptions";
+import type { GrabProgress } from "./bindings/GrabProgress";
 import type { DownloadId } from "./bindings/DownloadId";
 import type { DownloadPreview } from "./bindings/DownloadPreview";
 import type { DownloadView } from "./bindings/DownloadView";
@@ -15,25 +15,11 @@ import type { LifecycleEvent } from "./bindings/LifecycleEvent";
 import type { NewDownload } from "./bindings/NewDownload";
 import type { ProgressPatch } from "./bindings/ProgressPatch";
 import type { Settings } from "./bindings/Settings";
+import type { AfterDone } from "./bindings/AfterDone";
+import type { LinkOffer } from "./bindings/LinkOffer";
+import type { UpdateStatus } from "./bindings/UpdateStatus";
 
-/** A page's links waiting in the link picker (see `flow.rs`). */
-export type LinkOffer = { title: string; pageUrl: string; links: { url: string; text: string }[] };
-
-/** Actions run when one download completes (see `after.rs`). */
-export type AfterDone = {
-  openFile: boolean;
-  revealFile: boolean;
-  playSound: boolean;
-  powerOff: boolean;
-};
-
-/** Self-update state (see `update.rs`). */
-export type UpdateStatus = { current: string; supported: boolean } & (
-  | { phase: "idle" | "checking" | "upToDate" }
-  | { phase: "available"; version: string }
-  | { phase: "installing"; version: string; received: number; total: number | null }
-  | { phase: "failed"; message: string }
-);
+export type { AfterDone, LinkOffer, UpdateStatus };
 
 export const api = {
   snapshot: () => invoke<DownloadView[]>("snapshot"),
@@ -43,6 +29,7 @@ export const api = {
   pause: (id: DownloadId) => invoke<void>("pause", { id }),
   resume: (id: DownloadId) => invoke<void>("resume", { id }),
   restart: (id: DownloadId) => invoke<void>("restart", { id }),
+  retryMerge: (id: DownloadId) => invoke<void>("retry_merge", { id }),
   cancel: (id: DownloadId) => invoke<void>("cancel", { id }),
   remove: (id: DownloadId, deleteFile: boolean) => invoke<void>("remove", { id, deleteFile }),
   setQueue: (id: DownloadId, queue: number) => invoke<void>("set_queue", { id, queue }),
@@ -67,7 +54,8 @@ export const api = {
   ) => invoke<number>("accept_links", { id, chosen, directory, queue, startPaused }),
   details: (id: DownloadId) => invoke<DownloadDetails | null>("download_details", { id }),
   quota: () => invoke<QuotaStatus>("download_quota"),
-  grabSite: (options: GrabOptions) => invoke<number>("grab_site", { options }),
+  grabSite: (options: GrabOptions) => invoke<number | null>("grab_site", { options }),
+  cancelGrab: () => invoke<void>("cancel_grab"),
   getAutostart: () => invoke<boolean>("get_autostart"),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   getAfterDone: (id: DownloadId) => invoke<AfterDone>("get_after_done", { id }),
@@ -88,11 +76,11 @@ export const api = {
     const selected = await openDialog({ directory: false, multiple: false });
     return typeof selected === "string" ? selected : null;
   },
-  openFile: (path: string) => openPath(path),
+  openDownload: (id: DownloadId) => invoke<void>("open_download", { id }),
   /** Drags finished files out of the window (to Finder, the desktop, a mail...). */
   dragFiles: (paths: string[], icon: string) =>
     startDrag({ item: paths, icon, mode: "copy" }).catch(() => undefined),
-  revealFile: (path: string) => revealItemInDir(path),
+  revealDownload: (id: DownloadId) => invoke<void>("reveal_download", { id }),
 
   onProgress: (handler: (patches: ProgressPatch[]) => void): Promise<UnlistenFn> =>
     listen<ProgressPatch[]>("progress", (event) => handler(event.payload)),
@@ -100,6 +88,8 @@ export const api = {
     listen<UpdateStatus>("update", (event) => handler(event.payload)),
   onLifecycle: (handler: (event: LifecycleEvent) => void): Promise<UnlistenFn> =>
     listen<LifecycleEvent>("lifecycle", (event) => handler(event.payload)),
+  onGrabProgress: (handler: (progress: GrabProgress) => void): Promise<UnlistenFn> =>
+    listen<GrabProgress>("grab-progress", (event) => handler(event.payload)),
 };
 
 /** Joins folder and file name with the platform separator found in the folder. */

@@ -57,6 +57,7 @@ pub type Offers = Pending<NewDownload>;
 /// Links of a page waiting in the link picker. Each download already carries its headers.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct LinkOffer {
     pub title: String,
     pub page_url: String,
@@ -65,10 +66,12 @@ pub struct LinkOffer {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct OfferedLink {
     pub url: String,
     pub text: String,
     #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
     pub download: NewDownload,
 }
 
