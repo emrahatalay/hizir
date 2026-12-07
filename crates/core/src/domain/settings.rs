@@ -539,6 +539,9 @@ mod tests {
         assert!(!VirusScan::default().is_active());
     }
 
+    /// Not a secret: base64 of "Aladdin:open sesame", the example credentials in RFC 7617.
+    const RFC_7617_EXAMPLE: &str = "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==";
+
     #[test]
     fn site_login_adds_basic_auth_for_the_site_and_explicit_wildcards_only() {
         let settings = Settings {
@@ -561,16 +564,16 @@ mod tests {
         let url = |s: &str| Url::parse(s).unwrap();
         // Exact host matches, but an unrequested subdomain of `files.example.com` must NOT receive credentials.
         let exact = settings.headers_for(&url("https://files.example.com/a"), &[]);
-        assert_eq!(exact[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert_eq!(exact[0].value, RFC_7617_EXAMPLE);
         assert_eq!(
             settings.headers_for(&url("https://untrusted.files.example.com/a"), &[]),
             Vec::new()
         );
         // Explicit `*.wild.example.com` matches both the apex and its subdomains.
         let wild = settings.headers_for(&url("https://cdn.wild.example.com/a"), &[]);
-        assert_eq!(wild[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert_eq!(wild[0].value, RFC_7617_EXAMPLE);
         let apex = settings.headers_for(&url("https://wild.example.com/a"), &[]);
-        assert_eq!(apex[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert_eq!(apex[0].value, RFC_7617_EXAMPLE);
         assert_eq!(
             settings.headers_for(&url("https://badfiles.example.com/"), &[]),
             Vec::new()

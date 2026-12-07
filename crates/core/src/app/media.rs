@@ -310,7 +310,8 @@ impl MediaService {
         for id in &job.parts {
             match engine.view(*id).await {
                 Ok(Some(view)) if view.state == DownloadState::Completed => {
-                    let Some(name) = view.file_name else {
+                    // No group: this download already is the combined file.
+                    let (Some(name), Some(_)) = (view.file_name, view.group) else {
                         return Ok(());
                     };
                     inputs.push(PathBuf::from(&view.directory).join(name));
@@ -331,6 +332,23 @@ impl MediaService {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(job.id)
         {
+            return Ok(());
+        }
+        // The job list may have been read before another call combined and deleted this job;
+        // combining again would feed the combined file to the muxer as its own input.
+        let still_waiting = self
+            .inner
+            .deps
+            .jobs
+            .load_jobs()
+            .await
+            .is_ok_and(|jobs| jobs.iter().any(|stored| stored.id == job.id));
+        if !still_waiting {
+            self.inner
+                .combining
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&job.id);
             return Ok(());
         }
         if job.error.is_some() || manual {
@@ -418,10 +436,11 @@ impl EventSink for CompletionTap {
     fn lifecycle(&self, event: &LifecycleEvent) {
         if let LifecycleEvent::Upserted(view) = event
             && view.state == DownloadState::Completed
+            // Only parts trigger a merge; the combined file (no group) never does.
             && view
                 .group
                 .as_ref()
-                .is_none_or(|group| group.merge_error.is_none())
+                .is_some_and(|group| group.merge_error.is_none())
         {
             let _ = self.finished.send(view.id);
         }
