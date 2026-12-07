@@ -304,7 +304,14 @@ async fn failed_merge_keeps_job_and_succeeds_on_manual_retry() {
                 .is_some()
     })
     .await;
-    assert!(failures.load(Ordering::Acquire));
+    // The failure callback runs right after the error is stored (and the event sent).
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !failures.load(Ordering::Acquire) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the merge failure was not reported");
     assert_eq!(
         failed_merge.group.unwrap().merge_error.as_deref(),
         Some("ffmpeg is not installed")

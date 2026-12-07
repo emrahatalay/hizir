@@ -10,7 +10,7 @@ use std::{
 
 use hizir_core::ports::CredentialStore;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 const SERVICE: &str = "app.hizir.desktop.site-login";
 #[cfg(target_os = "macos")]
 const MACOS_SERVICE: &str = "app.hizir.desktop.site-login";
