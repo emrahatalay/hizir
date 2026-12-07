@@ -54,3 +54,42 @@ fn hard_kill_then_resume_produces_identical_file() {
         assert_eq!(file_sha256(&view), expected_sha256(size, 0));
     });
 }
+
+/// A same-named file next to a paused download (whose `.hizir` partial is gone) is a user's
+/// file, not an old-style partial: it is never renamed or deleted, and the download starts
+/// over under a free name.
+#[test]
+fn same_named_file_is_not_taken_for_a_partial_download() {
+    let server_runtime = tokio::runtime::Runtime::new().unwrap();
+    let server = server_runtime.block_on(TestServer::start()).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("db.sqlite");
+    let size = 4 * MIB;
+    let url = server.url(size, "mine.bin", "rate=1000000");
+
+    let first = tokio::runtime::Runtime::new().unwrap();
+    let id = first.block_on(async {
+        let mut harness = start(directory.path(), &database, settings(directory.path())).await;
+        let id = harness.add(url.clone()).await;
+        harness.wait_for_progress(id, MIB).await;
+        harness.engine.pause(id).await.unwrap();
+        harness.wait_for(id, DownloadState::Paused).await;
+        harness.engine.shutdown().await;
+        id
+    });
+    drop(first);
+    let partial = directory.path().join("mine.bin.hizir");
+    let users = directory.path().join("mine.bin");
+    std::fs::remove_file(&partial).unwrap();
+    std::fs::write(&users, b"the user's own file").unwrap();
+
+    let second = tokio::runtime::Runtime::new().unwrap();
+    second.block_on(async {
+        let mut harness = start(directory.path(), &database, settings(directory.path())).await;
+        harness.engine.resume(id).await.unwrap();
+        let view = harness.wait_for(id, DownloadState::Completed).await;
+        assert_eq!(view.file_name.as_deref(), Some("mine (1).bin"));
+        assert_eq!(file_sha256(&view), expected_sha256(size, 0));
+    });
+    assert_eq!(std::fs::read(&users).unwrap(), b"the user's own file");
+}

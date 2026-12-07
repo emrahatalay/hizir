@@ -67,6 +67,16 @@ impl GrabOptions {
     }
 }
 
+/// Live crawl counters sent to the UI while the site grabber runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct GrabProgress {
+    pub pages: u16,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub files: usize,
+}
+
 /// A link found on a crawled page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundLink {

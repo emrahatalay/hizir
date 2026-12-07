@@ -17,7 +17,7 @@ tarayıcı eklentisiyle indirmeleri yakalar.
 
 Kurulum dosyaları **[Releases](https://github.com/emrahatalay/hizir/releases/latest)** sayfasında:
 Windows (`-windows-x64-setup.exe`), macOS Apple Silicon (`-macos-arm64.dmg`), macOS Intel
-(`-macos-x64.dmg`), Linux (`.AppImage`, `.deb`, `.rpm`) ve tarayıcı eklentisi (`hizir-extension-*.zip`).
+(`-macos-x64.dmg`), Linux (`.AppImage`, `.deb`, `.rpm`) ve tarayıcı eklentisi (`hizir-extension-chrome-*.zip`, `hizir-extension-firefox-*.zip`).
 Paketler henüz imzalı değil: macOS "hasarlı" derse
 `xattr -dr com.apple.quarantine /Applications/Hızır.app`, Windows SmartScreen'de
 *Ek bilgi → Yine de çalıştır*. Ayarlar'daki **Oturum açılınca Hızır'ı başlat** seçeneğiyle uygulama
@@ -114,7 +114,9 @@ Motor, kuyruk, depolama ve arayüzde değişiklik gerekmez.
 ## Tarayıcı eklentisi
 
 `extension/` tek bir MV3 eklentisidir; hem Chromium tabanlı tarayıcılarda (Chrome, Edge, Brave,
-Vivaldi, Arc) hem Gecko tabanlılarda (Firefox 128+, Zen, LibreWolf…) çalışır.
+Vivaldi, Arc) hem Gecko tabanlılarda (Firefox 128+, Zen, LibreWolf…) olduğu gibi yüklenir (her
+tarayıcı diğerinin iznine uyarı verir). Mağazaya yüklenecek ayrı kopyaları
+`bun extension/build.mjs` üretir: `dist/extension/chrome` ve `dist/extension/firefox`.
 
 **Chromium:** `chrome://extensions` → Geliştirici modu → **Paketlenmemiş öğe yükle** → `extension/`.
 Manifestteki `key` sayesinde kimlik sabittir: `njkdkdnhfapbopeapdcakklgdbpcdnfn`.

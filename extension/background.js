@@ -17,8 +17,32 @@ const HOST = "app.hizir.native";
 const MENU_ID = "hizir-download";
 const MENU_ALL = "hizir-all-links";
 const MENU_SELECTION = "hizir-selected-links";
-/** URLs we gave back to the browser; their next onCreated must not be captured again. */
-const returned = new Set();
+/** URLs we gave back to the browser; their next download must not be captured again. Kept in
+ * session storage: a Chromium service worker can be stopped between giving back and onCreated. */
+const RETURNED_KEY = "returned";
+const RETURNED_TTL = 60_000;
+
+async function readReturned() {
+  const { [RETURNED_KEY]: entries = [] } = await chrome.storage.session.get(RETURNED_KEY);
+  const now = Date.now();
+  return entries.filter((entry) => now - entry.at < RETURNED_TTL);
+}
+
+async function markReturned(url) {
+  const entries = await readReturned();
+  entries.push({ url, at: Date.now() });
+  await chrome.storage.session.set({ [RETURNED_KEY]: entries });
+}
+
+/** Whether one of `urls` was given back (and forgets it). */
+async function takeReturned(...urls) {
+  const entries = await readReturned();
+  const index = entries.findIndex((entry) => urls.includes(entry.url));
+  if (index < 0) return false;
+  entries.splice(index, 1);
+  await chrome.storage.session.set({ [RETURNED_KEY]: entries });
+  return true;
+}
 
 const t = (key) => chrome.i18n.getMessage(key);
 
@@ -131,25 +155,32 @@ async function syncDownloadUi() {
 }
 
 let uiTimer = 0;
-/** Lets a download the browser keeps show its bubble, then hides it again. */
+const UI_ALARM = "hizir-download-ui";
+/** Lets a download the browser keeps show its bubble, then hides it again. The timer usually
+ * fires; the alarm (30 s at the shortest) restores the state if the worker was stopped first. */
 async function showDownloadUiBriefly() {
   if (!chrome.downloads.setUiOptions) return;
   await chrome.downloads.setUiOptions({ enabled: true }).catch(() => {});
   clearTimeout(uiTimer);
   uiTimer = setTimeout(syncDownloadUi, 10_000);
+  await chrome.alarms.create(UI_ALARM, { delayInMinutes: 0.5 });
 }
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === UI_ALARM) void syncDownloadUi();
+});
 
 /** Restarts a download in the browser after the app could not take it. */
 async function giveBack(url, error) {
   console.warn("Hızır: handing back to the browser:", error.message);
-  returned.add(url);
+  await markReturned(url);
   await showDownloadUiBriefly();
   await chrome.downloads.download({ url });
 }
 
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
-  if (returned.delete(item.url) || returned.delete(url)) return;
+  if (await takeReturned(item.url, url)) return;
   // Private windows stay private; blob:/data: URLs only exist inside the browser.
   if (item.incognito || !/^https?:/i.test(url) || item.state !== "in_progress") {
     await showDownloadUiBriefly();
@@ -224,9 +255,9 @@ function downloadOf(details) {
 if (isGecko) {
   chrome.webRequest.onHeadersReceived.addListener(
     async (details) => {
-      if (details.incognito || returned.delete(details.url)) return {};
-      const download = downloadOf(details);
-      if (!download || !(await isEnabled())) return {};
+      // Ordinary pages return at once: this blocking listener sees every navigation.
+      const download = details.incognito ? null : downloadOf(details);
+      if (!download || (await takeReturned(details.url)) || !(await isEnabled())) return {};
       // The request is cancelled before Firefox shows its download panel.
       handOver(details.url, {
         fileName: download.fileName,
@@ -428,6 +459,7 @@ function recordMedia(tabId, item) {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  pendingWrites.delete(tabId);
   chrome.storage.session.remove(tabKey(tabId));
 });
 

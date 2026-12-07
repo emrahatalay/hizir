@@ -1,28 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions of the main window and the dialog windows",
+  "description": "Least-privilege permissions of the main window",
   "windows": [
-    "main",
-    "confirm-*",
-    "progress-*",
-    "links-*"
+    "main"
   ],
   "permissions": [
     "core:default",
-    "notification:default",
     "dialog:allow-open",
     "clipboard-manager:allow-read-text",
     "clipboard-manager:allow-write-text",
-    "opener:allow-reveal-item-in-dir",
-    "drag:default",
-    {
-      "identifier": "opener:allow-open-path",
-      "allow": [
-        {
-          "path": "**"
-        }
-      ]
-    }
+    "drag:default"
   ]
 }

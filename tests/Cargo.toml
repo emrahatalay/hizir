@@ -11,19 +11,19 @@ publish.workspace = true
 
 [dependencies]
 axum = "0.8.9"
-bytes = "1.12.2"
+bytes.workspace = true
 futures-util = "0.3.34"
-serde = { version = "1.0.229", features = ["derive"] }
-sha2 = "0.11.3"
-tokio = { version = "1.54.1", features = ["full"] }
-url = "2.5.9"
+serde = { workspace = true, features = ["derive"] }
+sha2.workspace = true
+tokio = { workspace = true, features = ["full"] }
+url.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-async-trait = "0.1.92"
-hizir-core = { path = "../crates/core" }
-hizir-infra = { path = "../crates/infra" }
-tempfile = "3.27.0"
-tokio-util = "0.7.20"
+async-trait.workspace = true
+hizir-core.workspace = true
+hizir-infra.workspace = true
+tempfile.workspace = true
+tokio-util.workspace = true

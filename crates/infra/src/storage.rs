@@ -26,19 +26,47 @@ impl Storage for LocalStorage {
             .create(true)
             .truncate(true)
             .open(path)?;
-        if let Some(size) = size.filter(|size| *size > 0) {
-            // fallocate / F_PREALLOCATE / SetFileInformationByHandle. If the file system cannot
-            // preallocate, a sparse file of the right length still lets every part write in place.
-            if file.allocate(size).is_err() || file.metadata()?.len() < size {
-                file.set_len(size)?;
-            }
-        }
+        preallocate(&file, size)?;
         Ok(Arc::new(PositionalFile { file }))
+    }
+
+    fn create_new(
+        &self,
+        path: &Path,
+        size: Option<u64>,
+    ) -> Result<Option<Arc<dyn FileSink>>, StorageError> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let file = match File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if let Err(error) = preallocate(&file, size) {
+            drop(file);
+            let _ = fs::remove_file(path);
+            return Err(error);
+        }
+        Ok(Some(Arc::new(PositionalFile { file })))
     }
 
     fn open(&self, path: &Path) -> Result<Arc<dyn FileSink>, StorageError> {
         let file = File::options().read(true).write(true).open(path)?;
         Ok(Arc::new(PositionalFile { file }))
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), StorageError> {
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(from, to)?;
+        Ok(())
     }
 
     fn available_space(&self, directory: &Path) -> Result<u64, StorageError> {
@@ -65,6 +93,17 @@ impl Storage for LocalStorage {
 #[derive(Debug)]
 struct PositionalFile {
     file: File,
+}
+
+fn preallocate(file: &File, size: Option<u64>) -> Result<(), StorageError> {
+    if let Some(size) = size.filter(|size| *size > 0) {
+        // fallocate / F_PREALLOCATE / SetFileInformationByHandle. If the file system cannot
+        // preallocate, a sparse file of the right length still lets every part write in place.
+        if file.allocate(size).is_err() || file.metadata()?.len() < size {
+            file.set_len(size)?;
+        }
+    }
+    Ok(())
 }
 
 impl FileSink for PositionalFile {

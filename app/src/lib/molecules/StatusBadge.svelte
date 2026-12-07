@@ -13,6 +13,7 @@
     failed: "danger",
     cancelled: "neutral",
     merging: "accent",
+    mergeFailed: "danger",
   } as const;
 </script>
 

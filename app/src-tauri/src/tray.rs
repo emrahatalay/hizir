@@ -1,14 +1,37 @@
 //! System tray / menu bar item: the app's only presence while the window is closed.
 
+use hizir_core::domain::Language;
 use tauri::{
-    AppHandle,
+    AppHandle, Wry,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
 use crate::{AppState, i18n, window};
 
-pub fn create(app: &AppHandle, state: &AppState) -> tauri::Result<()> {
+/// Live handles to tray menu items so language changes update them without a restart.
+pub struct TrayMenu {
+    open: MenuItem<Wry>,
+    pause_all: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+impl std::fmt::Debug for TrayMenu {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("TrayMenu").finish_non_exhaustive()
+    }
+}
+
+impl TrayMenu {
+    pub fn set_language(&self, language: Language) {
+        let strings = i18n::strings(language);
+        let _ = self.open.set_text(strings.open);
+        let _ = self.pause_all.set_text(strings.pause_all);
+        let _ = self.quit.set_text(strings.quit);
+    }
+}
+
+pub fn create(app: &AppHandle, state: &AppState) -> tauri::Result<TrayMenu> {
     let strings = i18n::strings(state.sink.language());
     let open = MenuItem::with_id(app, "open", strings.open, true, None::<&str>)?;
     let pause_all = MenuItem::with_id(app, "pause_all", strings.pause_all, true, None::<&str>)?;
@@ -53,5 +76,9 @@ pub fn create(app: &AppHandle, state: &AppState) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
-    Ok(())
+    Ok(TrayMenu {
+        open,
+        pause_all,
+        quit,
+    })
 }

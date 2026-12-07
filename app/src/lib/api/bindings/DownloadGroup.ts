@@ -12,4 +12,8 @@ key: string,
 /**
  * File name of the combined result.
  */
-name: string, };
+name: string, 
+/**
+ * Set when combining the finished parts failed; cleared when retrying or combined.
+ */
+mergeError?: string, };

@@ -15,6 +15,7 @@ use crate::system;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[allow(clippy::struct_excessive_bools, reason = "independent check boxes")]
 pub struct AfterDone {
     pub open_file: bool,

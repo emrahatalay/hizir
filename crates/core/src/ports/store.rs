@@ -22,4 +22,13 @@ pub trait StateStore: Send + Sync {
     ) -> Result<Vec<DownloadView>, StoreError>;
     async fn load_settings(&self) -> Result<Option<Settings>, StoreError>;
     async fn save_settings(&self, settings: &Settings) -> Result<(), StoreError>;
+    /// One-time markers (data migrations already done). Stores without them report `false`.
+    async fn load_flag(&self, _key: &str) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+    async fn save_flag(&self, _key: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+    /// Flushes and closes the underlying persistence resources on shutdown.
+    async fn close(&self) {}
 }

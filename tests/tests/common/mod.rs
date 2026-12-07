@@ -17,8 +17,8 @@ use hizir_core::{
     ports::EventSink,
 };
 use hizir_infra::{
-    HttpConfig, HttpFetcher, LocalStorage, SqliteStore, StandardDigests, SystemClock,
-    TokenBucketFactory,
+    HttpConfig, HttpFetcher, LocalStorage, MemoryCredentialStore, SqliteStore, StandardDigests,
+    SystemClock, TokenBucketFactory,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
@@ -65,6 +65,7 @@ pub async fn start(directory: &Path, database: &Path, settings: Settings) -> Har
             .register(Arc::new(HttpFetcher::new(&HttpConfig::default()).unwrap())),
         storage: Arc::new(LocalStorage),
         store: Arc::new(SqliteStore::open(database).unwrap()),
+        credentials: Arc::new(MemoryCredentialStore::default()),
         events: Arc::new(Events { sender }),
         clock: Arc::new(SystemClock),
         limiters: Arc::new(TokenBucketFactory),

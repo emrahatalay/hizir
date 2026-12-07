@@ -3,16 +3,24 @@
 // Tauri injects `State` by value; commands cannot take it by reference.
 #![allow(clippy::needless_pass_by_value)]
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use hizir_core::{
     app::grabber,
     domain::{
-        DownloadDetails, DownloadId, DownloadPreview, DownloadView, EngineError, GrabOptions,
-        NewDownload, QuotaStatus, Settings,
+        DownloadDetails, DownloadId, DownloadPreview, DownloadState, DownloadView, EngineError,
+        GrabOptions, NewDownload, QuotaStatus, Settings, partial_file_name,
     },
 };
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri_plugin_opener::OpenerExt;
+use tokio_util::sync::CancellationToken;
 
 use crate::{AppState, after::AfterDone, flow, update, window};
 
@@ -141,20 +149,53 @@ pub async fn accept_links(
     Ok(added)
 }
 
-/// Crawls a site and opens the link picker with the files found. Returns how many.
+pub const GRAB_PROGRESS_EVENT: &str = "grab-progress";
+
+/// Crawls a site and opens the link picker with the files found. Returns how many (`None` when
+/// cancelled by the user).
 #[tauri::command]
 pub async fn grab_site(
     app: AppHandle,
     state: State<'_, AppState>,
     options: GrabOptions,
-) -> Result<usize> {
+) -> Result<Option<usize>> {
+    static NEXT_GRAB: AtomicU64 = AtomicU64::new(1);
     let options = options.normalized();
-    let settings = state.engine.settings();
+    let engine = state.engine.clone();
     let pages = Arc::clone(&state.pages);
-    let crawl = grabber::grab(&*pages, &options, |url| settings.headers_for(url, &[]));
-    let result = tokio::time::timeout(Duration::from_secs(180), crawl)
-        .await
-        .map_err(|_| "the site took too long".to_owned())??;
+    let number = NEXT_GRAB.fetch_add(1, Ordering::Relaxed);
+    let cancel = CancellationToken::new();
+    if let Some((_, previous)) = state
+        .grab_cancel
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .replace((number, cancel.clone()))
+    {
+        previous.cancel();
+    }
+    let emitter = app.clone();
+    let crawl = grabber::grab_with_control(
+        &*pages,
+        &options,
+        |url| engine.headers_for(url, &[]),
+        &cancel,
+        move |progress| {
+            let _ = emitter.emit(GRAB_PROGRESS_EVENT, progress);
+        },
+    );
+    let result = tokio::time::timeout(Duration::from_secs(180), crawl).await;
+    let mut slot = state
+        .grab_cancel
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if slot.as_ref().is_some_and(|(active, _)| *active == number) {
+        *slot = None;
+    }
+    drop(slot);
+    let result = result.map_err(|_| "the site took too long".to_owned())??;
+    if result.cancelled {
+        return Ok(None);
+    }
     let links: Vec<flow::OfferedLink> = result
         .files
         .into_iter()
@@ -169,7 +210,7 @@ pub async fn grab_site(
         })
         .collect();
     if links.is_empty() {
-        return Ok(0);
+        return Ok(Some(0));
     }
     let count = links.len();
     let title = url::Url::parse(options.url.trim())
@@ -184,7 +225,19 @@ pub async fn grab_site(
             links,
         },
     );
-    Ok(count)
+    Ok(Some(count))
+}
+
+#[tauri::command]
+pub fn cancel_grab(state: State<'_, AppState>) {
+    if let Some((_, token)) = state
+        .grab_cancel
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
+        token.cancel();
+    }
 }
 
 /// Whether the app starts (in the tray) when the user logs in.
@@ -281,6 +334,15 @@ pub async fn restart(state: State<'_, AppState>, id: DownloadId) -> Result<()> {
 }
 
 #[tauri::command]
+pub async fn retry_merge(state: State<'_, AppState>, id: DownloadId) -> Result<()> {
+    state
+        .media
+        .retry(id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn cancel(state: State<'_, AppState>, id: DownloadId) -> Result<()> {
     state.engine.cancel(id).await.map_err(message)
 }
@@ -288,6 +350,58 @@ pub async fn cancel(state: State<'_, AppState>, id: DownloadId) -> Result<()> {
 #[tauri::command]
 pub async fn remove(state: State<'_, AppState>, id: DownloadId, delete_file: bool) -> Result<()> {
     state.engine.remove(id, delete_file).await.map_err(message)
+}
+
+/// Opens the verified target file of a completed download; never accepts arbitrary paths from
+/// the `WebView`.
+#[tauri::command]
+pub async fn open_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> Result<()> {
+    let view = state
+        .engine
+        .view(id)
+        .await
+        .map_err(message)?
+        .ok_or_else(|| EngineError::NotFound(id).to_string())?;
+    if view.state != DownloadState::Completed {
+        return Err("download is not finished".into());
+    }
+    let name = view.file_name.ok_or("download has no file")?;
+    let path = std::path::Path::new(&view.directory).join(name);
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
+/// Reveals a download's verified final or `.hizir` partial file in the file manager.
+#[tauri::command]
+pub async fn reveal_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: DownloadId,
+) -> Result<()> {
+    let view = state
+        .engine
+        .view(id)
+        .await
+        .map_err(message)?
+        .ok_or_else(|| EngineError::NotFound(id).to_string())?;
+    let directory = std::path::Path::new(&view.directory);
+    let target = view.file_name.as_deref().and_then(|name| {
+        let final_path = directory.join(name);
+        if final_path.exists() {
+            return Some(final_path);
+        }
+        let partial = directory.join(partial_file_name(name));
+        partial.exists().then_some(partial)
+    });
+    let path = target.unwrap_or_else(|| directory.to_path_buf());
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -315,9 +429,22 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings> {
+    let previous = state.engine.settings();
     state
+        .pages
+        .set_proxy(settings.proxy.as_deref())
+        .map_err(|error| format!("invalid proxy: {error}"))?;
+    let saved = state
         .engine
         .update_settings(settings)
         .await
-        .map_err(message)
+        .map_err(message)?;
+    state.ytdlp.set_proxy(saved.proxy.clone());
+    if let Some(tray) = state.tray.get() {
+        tray.set_language(state.sink.language());
+    }
+    if saved.capture_browser && !previous.capture_browser {
+        crate::ipc::register_native_host();
+    }
+    Ok(saved)
 }

@@ -2,7 +2,7 @@
 //! checkpoints on request and hashes the contiguous prefix as it grows.
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU64, Ordering},
@@ -28,9 +28,9 @@ use super::{
 use crate::{
     domain::{
         ByteRange, Checkpoint, ConnectionView, DownloadRecord, FailureReason, FetchError, Phase,
-        RemoteMeta, SegmentView, SourceRequest, StorageError, UNBOUNDED,
+        RemoteMeta, SegmentView, SourceRequest, StorageError, UNBOUNDED, partial_file_name,
     },
-    ports::{Digest, Fetcher, FileSink, RateLimiter},
+    ports::{Digest, Fetcher, FileSink, RateLimiter, Storage},
 };
 
 /// Write commands queued per download. With 256 KiB buffers this caps queued data at 1 MiB.
@@ -187,13 +187,12 @@ async fn prepare(
     let fetcher = inner.deps.fetchers.find(&primary).ok_or_else(|| {
         PrepareError::Failed(FailureReason::Unsupported(primary.scheme().to_owned()))
     })?;
-    let settings = inner.settings();
     let mut sources: Vec<SourceRequest> = record
         .sources
         .iter()
         .map(|url| SourceRequest {
             url: url.clone(),
-            headers: settings.headers_for(url, &record.headers),
+            headers: inner.headers_for(url, &record.headers),
         })
         .collect();
     let retries = inner.settings().max_retries;
@@ -201,20 +200,20 @@ async fn prepare(
     sources[0].url = meta.effective_url.clone();
     sources = keep_matching_mirrors(&*fetcher, sources, &meta, cancel).await?;
 
+    let disk_exists = ensure_partial_on_disk(&inner.deps.storage, record).await?;
     let resumable = record.has_progress()
         && meta.accepts_ranges
         && meta.size == record.size
         && record.validator.matches(&meta.validator)
-        && record
-            .target_path()
-            .is_some_and(|path| inner.deps.storage.exists(&path));
+        && disk_exists;
     if record.has_progress() && !resumable {
-        if meta.accepts_ranges && meta.size.is_some() && meta.size == record.size {
+        if disk_exists && meta.accepts_ranges && meta.size.is_some() && meta.size == record.size {
             return Err(PrepareError::Failed(FailureReason::SourceChanged));
         }
-        // No range support or a different size: the only way forward is from scratch.
-        if let Some(path) = record.target_path() {
-            let _ = inner.deps.storage.remove(&path);
+        // No range support, missing partial file, or a different size: start over cleanly.
+        if let Some(partial) = record.partial_path() {
+            let storage = Arc::clone(&inner.deps.storage);
+            let _ = blocking(move || storage.remove(&partial)).await;
         }
         record.reset_progress();
         record.file_name = None;
@@ -222,7 +221,7 @@ async fn prepare(
 
     let desired = shared.desired.load(Ordering::Acquire);
     let (sink, ranges) = if resumable {
-        let path = record.target_path().unwrap_or_default();
+        let path = record.partial_path().unwrap_or_default();
         let storage = Arc::clone(&inner.deps.storage);
         let sink = blocking(move || storage.open(&path)).await?;
         let ranges = if meta.accepts_ranges {
@@ -325,8 +324,7 @@ async fn create_file(
                 });
             }
         }
-        let name = unique_name(&*storage, &directory, &sanitize(&wanted));
-        let sink = storage.create(&directory.join(&name), size)?;
+        let (name, sink) = create_unique_partial(&*storage, &directory, &sanitize(&wanted), size)?;
         Ok((name, sink))
     })
     .await?;
@@ -426,7 +424,65 @@ async fn download(
         record.size = Some(record.downloaded);
     }
     shared.set_phase(PHASE_VERIFYING);
-    verify_checksum(record, &sink, hasher).await
+    let verified = verify_checksum(record, &sink, hasher).await;
+    // Close the file handle before renaming so Windows does not reject the move.
+    drop(sink);
+    if !matches!(verified, Outcome::Completed) {
+        return verified;
+    }
+    finalize_file(inner, record).await
+}
+
+/// Whether this download's `.hizir` partial file is on disk.
+async fn ensure_partial_on_disk(
+    storage: &Arc<dyn Storage>,
+    record: &DownloadRecord,
+) -> Result<bool, PrepareError> {
+    let Some(partial) = record.partial_path() else {
+        return Ok(false);
+    };
+    let storage = Arc::clone(storage);
+    Ok(blocking(move || Ok::<_, StorageError>(storage.exists(&partial))).await?)
+}
+
+/// Atomically renames `<name>.hizir` to its final name once verification passes, choosing a
+/// numbered suffix if another file took `<name>` while the download was running.
+async fn finalize_file(inner: &Inner, record: &mut DownloadRecord) -> Outcome {
+    let (Some(partial), Some(wanted)) = (record.partial_path(), record.file_name.clone()) else {
+        return Outcome::Completed;
+    };
+    let directory = record.directory.clone();
+    let storage = Arc::clone(&inner.deps.storage);
+    let renamed = blocking(move || -> Result<String, StorageError> {
+        let (stem, extension) = split_extension(&wanted);
+        for index in 0..10_000 {
+            let candidate = if index == 0 {
+                wanted.clone()
+            } else {
+                format!("{stem} ({index}){extension}")
+            };
+            let target = directory.join(&candidate);
+            if storage.exists(&target) {
+                continue;
+            }
+            if index > 0 && storage.exists(&directory.join(partial_file_name(&candidate))) {
+                continue;
+            }
+            storage.rename(&partial, &target)?;
+            return Ok(candidate);
+        }
+        let target = directory.join(&wanted);
+        storage.rename(&partial, &target)?;
+        Ok(wanted)
+    })
+    .await;
+    match renamed {
+        Ok(final_name) => {
+            record.file_name = Some(final_name);
+            Outcome::Completed
+        }
+        Err(error) => Outcome::Failed(error.into()),
+    }
 }
 
 async fn verify_checksum(
@@ -627,7 +683,13 @@ fn percent_decode(text: &str) -> String {
         .into_owned()
 }
 
-/// Removes characters that are invalid in file names on any of the three platforms.
+/// Maximum UTF-8 byte length of a sanitized file name, leaving room under 255-byte filesystem
+/// limits for `.hizir`, media `.partN` suffixes and ` (9999)` collision counters.
+const MAX_FILE_NAME_BYTES: usize = 200;
+const MAX_EXTENSION_BYTES: usize = 32;
+
+/// Removes characters that are invalid in file names on any of the three platforms, bounds
+/// UTF-8 byte length while preserving the extension, and avoids Windows reserved device names.
 pub(crate) fn sanitize(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -639,26 +701,140 @@ pub(crate) fn sanitize(name: &str) -> String {
             }
         })
         .collect();
-    let trimmed = cleaned.trim().trim_end_matches('.').trim();
+    let trimmed = trim_name(&cleaned);
     if trimmed.is_empty() {
+        return "download".into();
+    }
+    let bounded = bound_name_bytes(trimmed);
+    let safe = escape_windows_reserved(&bounded);
+    if safe.is_empty() {
         "download".into()
     } else {
-        trimmed.to_owned()
+        safe
     }
 }
 
-fn unique_name(storage: &dyn crate::ports::Storage, directory: &Path, name: &str) -> String {
-    if !storage.exists(&directory.join(name)) {
+fn trim_name(text: &str) -> &str {
+    text.trim().trim_end_matches('.').trim()
+}
+
+fn bound_name_bytes(name: &str) -> String {
+    if name.len() <= MAX_FILE_NAME_BYTES {
         return name.to_owned();
     }
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (name, String::new()),
+    let (stem, extension) = split_extension(name);
+    let kept_extension = if extension.len() <= MAX_EXTENSION_BYTES {
+        extension.as_str()
+    } else {
+        ""
     };
-    (1..10_000)
-        .map(|index| format!("{stem} ({index}){extension}"))
-        .find(|candidate| !storage.exists(&PathBuf::from(directory).join(candidate)))
-        .unwrap_or_else(|| name.to_owned())
+    let source = if kept_extension.is_empty() {
+        name
+    } else {
+        stem
+    };
+    let budget = MAX_FILE_NAME_BYTES.saturating_sub(kept_extension.len());
+    let truncated = truncate_utf8(source, budget);
+    let stem = trim_name(truncated);
+    if stem.is_empty() {
+        format!("download{kept_extension}")
+    } else {
+        format!("{stem}{kept_extension}")
+    }
+}
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// Prefixes Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`,
+/// including with extensions like `aux.txt`) with `_` so files work across all platforms.
+fn escape_windows_reserved(name: &str) -> String {
+    let device = name.split('.').next().unwrap_or(name).trim();
+    if is_windows_reserved_device(device) {
+        format!("_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn is_windows_reserved_device(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "COM\u{00b9}"
+            | "COM\u{00b2}"
+            | "COM\u{00b3}"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+            | "LPT\u{00b9}"
+            | "LPT\u{00b2}"
+            | "LPT\u{00b3}"
+    )
+}
+
+fn split_extension(name: &str) -> (&str, String) {
+    match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => {
+            (stem, format!(".{extension}"))
+        }
+        _ => (name, String::new()),
+    }
+}
+
+/// Atomically reserves `<candidate>.hizir` on disk while skipping names whose final target
+/// `<candidate>` already exists, eliminating TOCTOU races between concurrent downloads.
+fn create_unique_partial(
+    storage: &dyn Storage,
+    directory: &Path,
+    name: &str,
+    size: Option<u64>,
+) -> Result<(String, Arc<dyn FileSink>), StorageError> {
+    let (stem, extension) = split_extension(name);
+    for index in 0..10_000 {
+        let candidate = if index == 0 {
+            name.to_owned()
+        } else {
+            format!("{stem} ({index}){extension}")
+        };
+        if storage.exists(&directory.join(&candidate)) {
+            continue;
+        }
+        let partial = directory.join(partial_file_name(&candidate));
+        if let Some(sink) = storage.create_new(&partial, size)? {
+            return Ok((candidate, sink));
+        }
+    }
+    let partial = directory.join(partial_file_name(name));
+    let sink = storage.create(&partial, size)?;
+    Ok((name.to_owned(), sink))
 }
 
 #[cfg(test)]
@@ -678,5 +854,27 @@ mod tests {
         assert_eq!(sanitize("a/b:c?.txt"), "a_b_c_.txt");
         assert_eq!(sanitize("  ..  "), "download");
         assert_eq!(sanitize("name."), "name");
+    }
+
+    #[test]
+    fn sanitizes_windows_devices_and_long_names() {
+        assert_eq!(sanitize("CON"), "_CON");
+        assert_eq!(sanitize("aux.txt"), "_aux.txt");
+        assert_eq!(sanitize("lpt9.tar.gz"), "_lpt9.tar.gz");
+        assert_eq!(sanitize("normal.txt"), "normal.txt");
+
+        let long = format!("{}.mp4", "ğ".repeat(150));
+        let cleaned = sanitize(&long);
+        assert!(
+            cleaned.len() <= MAX_FILE_NAME_BYTES,
+            "len={}",
+            cleaned.len()
+        );
+        assert!(
+            Path::new(&cleaned)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4")),
+            "{cleaned}"
+        );
     }
 }

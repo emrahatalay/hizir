@@ -2,6 +2,7 @@
 
 use std::{
     pin::Pin,
+    sync::{Arc, Mutex, PoisonError, RwLock},
     task::{Context, Poll},
     time::Duration,
 };
@@ -27,39 +28,95 @@ pub struct HttpConfig {
 }
 
 /// One client for every download: connection pool, keep-alive and the DNS cache are shared.
+/// Reconfigurable at runtime when the user changes proxy settings.
 #[derive(Debug, Clone)]
 pub struct HttpFetcher {
-    client: Client,
+    inner: Arc<HttpInner>,
+}
+
+#[derive(Debug)]
+struct HttpInner {
+    client: RwLock<Client>,
+    proxy: Mutex<Option<String>>,
+    user_agent: Option<String>,
+}
+
+fn normalized_proxy(proxy: Option<&str>) -> Option<String> {
+    proxy
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn build_client(proxy: Option<&str>, user_agent: Option<&str>) -> Result<Client, reqwest::Error> {
+    let mut builder = Client::builder()
+        .user_agent(user_agent.unwrap_or(concat!("Hizir/", env!("CARGO_PKG_VERSION"))))
+        // HTTP/2 would multiplex every segment over one TCP connection and cancel the
+        // gain of parallel connections, so downloads use HTTP/1.1.
+        .http1_only()
+        // Hickory caches DNS answers and honours their TTL across all requests.
+        .hickory_dns(true)
+        .pool_max_idle_per_host(32)
+        .tcp_nodelay(true)
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30));
+    if let Some(proxy) = proxy {
+        builder = builder.proxy(reqwest::Proxy::all(proxy)?);
+    }
+    builder.build()
 }
 
 impl HttpFetcher {
     pub fn new(config: &HttpConfig) -> Result<Self, reqwest::Error> {
-        let mut builder = Client::builder()
-            .user_agent(
-                config
-                    .user_agent
-                    .as_deref()
-                    .unwrap_or(concat!("Hizir/", env!("CARGO_PKG_VERSION"))),
-            )
-            // HTTP/2 would multiplex every segment over one TCP connection and cancel the
-            // gain of parallel connections, so downloads use HTTP/1.1.
-            .http1_only()
-            // Hickory caches DNS answers and honours their TTL across all requests.
-            .hickory_dns(true)
-            .pool_max_idle_per_host(32)
-            .tcp_nodelay(true)
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(30));
-        if let Some(proxy) = config.proxy.as_deref().filter(|proxy| !proxy.is_empty()) {
-            builder = builder.proxy(reqwest::Proxy::all(proxy)?);
-        }
+        let proxy = normalized_proxy(config.proxy.as_deref());
+        let client = build_client(proxy.as_deref(), config.user_agent.as_deref())?;
         Ok(Self {
-            client: builder.build()?,
+            inner: Arc::new(HttpInner {
+                client: RwLock::new(client),
+                proxy: Mutex::new(proxy),
+                user_agent: config.user_agent.clone(),
+            }),
         })
     }
 
+    /// Swaps the shared HTTP client if the proxy changed, keeping the existing pool untouched
+    /// when other settings are saved.
+    pub fn set_proxy(&self, proxy: Option<&str>) -> Result<(), reqwest::Error> {
+        let next = normalized_proxy(proxy);
+        {
+            let current = self
+                .inner
+                .proxy
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if *current == next {
+                return Ok(());
+            }
+        }
+        let client = build_client(next.as_deref(), self.inner.user_agent.as_deref())?;
+        *self
+            .inner
+            .client
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = client;
+        *self
+            .inner
+            .proxy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = next;
+        Ok(())
+    }
+
+    fn client(&self) -> Client {
+        self.inner
+            .client
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     fn request(&self, source: &SourceRequest) -> RequestBuilder {
-        let mut request = self.client.get(source.url.clone());
+        let mut request = self.client().get(source.url.clone());
         if !source.url.username().is_empty() {
             request = request.basic_auth(
                 percent_decode(source.url.username()),

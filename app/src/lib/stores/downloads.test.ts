@@ -104,5 +104,20 @@ describe("DownloadStore", () => {
     expect(store.selection).toEqual(["3", "2", "1", "4"]);
     store.onLifecycle({ type: "removed", data: 2 });
     expect(store.selection).toEqual(["3", "1", "4"]);
+    expect(store.isSelected("4")).toBe(true);
+    expect(store.isSelected("2")).toBe(false);
+  });
+
+  it("counts every sidebar section in one pass, matching the filters", () => {
+    const store = new DownloadStore();
+    store.onLifecycle({ type: "upserted", data: view(1, "completed") });
+    store.onLifecycle({ type: "upserted", data: view(2) });
+    store.onLifecycle({ type: "upserted", data: { ...view(3, "paused"), fileName: "a.mp4" } });
+    for (const section of ["all", "finished", "unfinished", "queue:0", "category:video"]) {
+      const expected = store.allItems.filter((item) => store.inSection(item, section)).length;
+      expect(store.count(section), section).toBe(expected);
+    }
+    expect(store.count("all")).toBe(3);
+    expect(store.count("queue:7")).toBe(0);
   });
 });

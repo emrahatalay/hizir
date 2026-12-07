@@ -172,39 +172,49 @@ fn split_arguments(line: &str) -> Vec<String> {
     arguments
 }
 
-/// A user name and password for a site: sent as HTTP Basic authentication to it and its
-/// subdomains, unless the download already brings its own `Authorization`.
+/// A user name and password for a site: sent as HTTP Basic authentication to the site (and to
+/// its subdomains only when prefixed with `*.`), unless the download already brings its own
+/// `Authorization`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SiteLogin {
     pub host: String,
     pub username: String,
+    /// Write-only when saving settings; cleared to `""` before persisting to SQLite or sending
+    /// to the UI, where `has_password` indicates a stored secret in the OS credential store.
     pub password: String,
+    pub has_password: bool,
 }
 
 impl SiteLogin {
-    pub fn matches(&self, host: &str) -> bool {
-        let site = self
-            .host
-            .trim()
-            .trim_start_matches("*.")
-            .trim_end_matches('.')
-            .to_ascii_lowercase();
-        let host = host.to_ascii_lowercase();
-        !site.is_empty()
-            && (host == site
-                || host
-                    .strip_suffix(&site)
-                    .is_some_and(|rest| rest.ends_with('.')))
+    pub fn normalized_host(&self) -> String {
+        self.host.trim().trim_end_matches('.').to_ascii_lowercase()
     }
 
-    fn authorization(&self) -> Header {
+    pub fn matches(&self, host: &str) -> bool {
+        let pattern = self.normalized_host();
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        if pattern.is_empty() || host.is_empty() {
+            return false;
+        }
+        if let Some(domain) = pattern.strip_prefix("*.") {
+            !domain.is_empty()
+                && (host == domain
+                    || host
+                        .strip_suffix(domain)
+                        .is_some_and(|rest| rest.ends_with('.')))
+        } else {
+            host == pattern
+        }
+    }
+
+    fn authorization_with(&self, password: &str) -> Header {
         Header {
             name: "Authorization".to_owned(),
             value: format!(
                 "Basic {}",
-                base64(format!("{}:{}", self.username, self.password).as_bytes())
+                base64(format!("{}:{password}", self.username).as_bytes())
             ),
         }
     }
@@ -355,6 +365,17 @@ impl Default for Settings {
 impl Settings {
     /// The request headers for a URL: the download's own, plus the site's login if any.
     pub fn headers_for(&self, url: &Url, headers: &[Header]) -> Vec<Header> {
+        self.headers_for_with(url, headers, |_, _| None)
+    }
+
+    /// Resolves site-login passwords from `lookup` (the credential store), falling back to an
+    /// in-struct password when present in unit tests.
+    pub fn headers_for_with(
+        &self,
+        url: &Url,
+        headers: &[Header],
+        lookup: impl Fn(&str, &str) -> Option<String>,
+    ) -> Vec<Header> {
         let mut headers = headers.to_vec();
         let has_auth = headers
             .iter()
@@ -363,7 +384,11 @@ impl Settings {
             .host_str()
             .and_then(|host| self.site_logins.iter().find(|login| login.matches(host)));
         if let (false, Some(login)) = (has_auth, login) {
-            headers.push(login.authorization());
+            let password = lookup(&login.normalized_host(), login.username.trim())
+                .or_else(|| (!login.password.is_empty()).then(|| login.password.clone()));
+            if let Some(password) = password {
+                headers.push(login.authorization_with(&password));
+            }
         }
         headers
     }
@@ -515,19 +540,37 @@ mod tests {
     }
 
     #[test]
-    fn site_login_adds_basic_auth_for_the_site_only() {
+    fn site_login_adds_basic_auth_for_the_site_and_explicit_wildcards_only() {
         let settings = Settings {
-            site_logins: vec![SiteLogin {
-                host: "files.example.com".into(),
-                username: "Aladdin".into(),
-                password: "open sesame".into(),
-            }],
+            site_logins: vec![
+                SiteLogin {
+                    host: "files.example.com".into(),
+                    username: "Aladdin".into(),
+                    password: "open sesame".into(),
+                    has_password: true,
+                },
+                SiteLogin {
+                    host: "*.wild.example.com".into(),
+                    username: "Aladdin".into(),
+                    password: "open sesame".into(),
+                    has_password: true,
+                },
+            ],
             ..Settings::default()
         };
         let url = |s: &str| Url::parse(s).unwrap();
-        let headers = settings.headers_for(&url("https://cdn.files.example.com/a"), &[]);
-        // Not a secret: base64 of "Aladdin:open sesame", the example credentials in RFC 7617.
-        assert_eq!(headers[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        // Exact host matches, but an unrequested subdomain of `files.example.com` must NOT receive credentials.
+        let exact = settings.headers_for(&url("https://files.example.com/a"), &[]);
+        assert_eq!(exact[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert_eq!(
+            settings.headers_for(&url("https://untrusted.files.example.com/a"), &[]),
+            Vec::new()
+        );
+        // Explicit `*.wild.example.com` matches both the apex and its subdomains.
+        let wild = settings.headers_for(&url("https://cdn.wild.example.com/a"), &[]);
+        assert_eq!(wild[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        let apex = settings.headers_for(&url("https://wild.example.com/a"), &[]);
+        assert_eq!(apex[0].value, "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
         assert_eq!(
             settings.headers_for(&url("https://badfiles.example.com/"), &[]),
             Vec::new()

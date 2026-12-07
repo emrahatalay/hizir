@@ -1,6 +1,9 @@
 //! Bridges engine events to the webview, notifications and power management.
 
-use std::sync::OnceLock;
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use hizir_core::{
     app::Engine,
@@ -9,16 +12,20 @@ use hizir_core::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
+use tokio::sync::Semaphore;
 
 use crate::{after::AfterDoneTable, i18n, power, system};
 
 pub const PROGRESS_EVENT: &str = "progress";
 pub const LIFECYCLE_EVENT: &str = "lifecycle";
+const MAX_CONCURRENT_SCANS: usize = 2;
+const SCAN_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct TauriSink {
     app: AppHandle,
     engine: OnceLock<Engine>,
     system_language: Language,
+    scan_slots: Arc<Semaphore>,
     pub after_done: AfterDoneTable,
 }
 
@@ -34,6 +41,7 @@ impl TauriSink {
             app,
             engine: OnceLock::new(),
             system_language,
+            scan_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_SCANS)),
             after_done: AfterDoneTable::default(),
         }
     }
@@ -81,12 +89,16 @@ impl TauriSink {
         let arguments = scan.arguments_for(&path.to_string_lossy());
         let strings = i18n::strings(self.language());
         let app = self.app.clone();
-        std::thread::spawn(move || {
-            let title = match system::scan_file(&scan.program, &arguments) {
+        let slots = Arc::clone(&self.scan_slots);
+        tauri::async_runtime::spawn(async move {
+            let Ok(_permit) = slots.acquire_owned().await else {
+                return;
+            };
+            let title = match system::scan_file(&scan.program, &arguments, SCAN_TIMEOUT).await {
                 Ok(true) => return,
                 Ok(false) => strings.scan_warning,
                 Err(error) => {
-                    tracing::warn!(%error, program = %scan.program, "virus scan did not start");
+                    tracing::warn!(%error, program = %scan.program, "virus scan failed");
                     strings.scan_failed
                 }
             };

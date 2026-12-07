@@ -17,25 +17,31 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-hizir-core = { version = "0.1.0", path = "../../crates/core" }
-hizir-infra = { version = "0.1.0", path = "../../crates/infra" }
-hizir-native-host = { version = "0.1.0", path = "../../crates/native-host" }
+hizir-core.workspace = true
+hizir-infra.workspace = true
+hizir-native-host.workspace = true
 getrandom = "0.4"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 sys-locale = "0.3.2"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
-tokio = { version = "1.54.1", features = ["net", "io-util", "sync", "macros", "rt", "time"] }
-tracing = "0.1.44"
+tokio = { workspace = true, features = ["net", "io-util", "sync", "macros", "rt", "time", "process"] }
+tokio-util.workspace = true
+tracing.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-url = "2.5.9"
+url.workspace = true
 tauri-plugin-drag = "2.1"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
+ts-rs = { workspace = true, optional = true }
+
+[features]
+# `cargo test -p hizir-desktop --features ts` writes the IPC types below to the frontend.
+ts = ["dep:ts-rs", "hizir-core/ts"]
 
 [lints]
 workspace = true
@@ -46,5 +52,5 @@ objc2-foundation = { version = "0.3.2", features = ["NSProcessInfo", "NSString",
 
 [dev-dependencies]
 hizir-testkit = { path = "../../tests" }
-tempfile = "3"
-tokio = { version = "1.54.1", features = ["full"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["full"] }

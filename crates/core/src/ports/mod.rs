@@ -2,6 +2,7 @@
 //! Each trait has a test double or more than one implementation.
 
 mod clock;
+mod credentials;
 mod digest;
 mod events;
 mod fetcher;
@@ -12,6 +13,7 @@ mod storage;
 mod store;
 
 pub use clock::Clock;
+pub use credentials::CredentialStore;
 pub use digest::{Digest, DigestFactory};
 pub use events::EventSink;
 pub use fetcher::{ByteStream, Fetcher};

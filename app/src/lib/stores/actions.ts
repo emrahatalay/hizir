@@ -1,5 +1,5 @@
 // User actions on a download row: maps a UI intent to API calls.
-import { api, joinPath } from "../api/client";
+import { api } from "../api/client";
 import type { FailureReason } from "../api/bindings/FailureReason";
 import type { MessageKey } from "../i18n/index.svelte";
 import type { Action } from "../molecules/DownloadActions.svelte";
@@ -12,7 +12,6 @@ export async function perform(
   action: Action,
   ids: DownloadId[] = [row.id],
 ): Promise<void> {
-  const path = row.fileName ? joinPath(row.directory, row.fileName) : null;
   const each = async (call: (id: DownloadId) => Promise<void>) => {
     await Promise.all(ids.map(call));
   };
@@ -23,15 +22,18 @@ export async function perform(
       return each((id) => api.resume(id));
     case "restart":
       return each((id) => api.restart(id));
+    case "retryMerge":
+      await api.retryMerge(ids[0]);
+      return;
     case "cancel":
       return each((id) => api.cancel(id));
     case "remove":
       return each((id) => api.remove(id, false));
     case "open":
-      if (path) await api.openFile(path);
+      await api.openDownload(ids[0]);
       return;
     case "reveal":
-      if (path) await api.revealFile(path);
+      await api.revealDownload(ids[0]);
       return;
   }
 }

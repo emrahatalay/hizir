@@ -24,7 +24,7 @@ let settings: Settings = {
     arguments: "--no-summary {file}",
   },
   autoUpdate: true,
-  siteLogins: [{ host: "files.example.com", username: "emre", password: "secret" }],
+  siteLogins: [{ host: "files.example.com", username: "emre", password: "", hasPassword: true }],
   categorize: true,
   queueWindow: null,
   shutdownWhenDone: false,

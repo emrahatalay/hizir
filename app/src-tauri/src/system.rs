@@ -1,6 +1,9 @@
 //! Operating system actions requested by the user ("shut down when done").
 
-use std::process::Command;
+use std::{
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 pub fn power_off() {
     #[cfg(target_os = "macos")]
@@ -39,16 +42,27 @@ pub fn play_done_sound() {
     }
 }
 
-/// Runs the user's virus checker on a finished file and waits for it. `Ok(false)` when the
-/// program reported a problem (non-zero exit).
-pub fn scan_file(program: &str, arguments: &[String]) -> std::io::Result<bool> {
-    let mut command = Command::new(program.trim());
-    command.args(arguments);
+/// Runs the user's virus checker on a finished file with a hard timeout, killing the child if
+/// it hangs. Returns `Ok(false)` when the program reported a problem (non-zero exit).
+pub async fn scan_file(
+    program: &str,
+    arguments: &[String],
+    timeout: Duration,
+) -> std::io::Result<bool> {
+    let mut command = tokio::process::Command::new(program.trim());
+    command
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    Ok(command.status()?.success())
+    let status = tokio::time::timeout(timeout, command.status())
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "virus scan timed out"))??;
+    Ok(status.success())
 }

@@ -25,12 +25,13 @@ use super::{
 use crate::{
     domain::{
         Category, Checkpoint, Connections, DownloadDetails, DownloadEvent, DownloadId,
-        DownloadPreview, DownloadRecord, DownloadState, DownloadView, EngineError, Language,
-        LifecycleEvent, NewDownload, Phase, QuotaStatus, SegmentView, Settings, SourceRequest,
-        UNBOUNDED, Validator,
+        DownloadPreview, DownloadRecord, DownloadState, DownloadView, EngineError, Header,
+        Language, LifecycleEvent, NewDownload, Phase, QuotaStatus, SegmentView, Settings,
+        SourceRequest, UNBOUNDED, Validator,
     },
     ports::{
-        Clock, DigestFactory, EventSink, RateLimiter, RateLimiterFactory, StateStore, Storage,
+        Clock, CredentialStore, DigestFactory, EventSink, RateLimiter, RateLimiterFactory,
+        StateStore, Storage,
     },
 };
 
@@ -39,6 +40,7 @@ pub struct EngineDeps {
     pub fetchers: FetcherRegistry,
     pub storage: Arc<dyn Storage>,
     pub store: Arc<dyn StateStore>,
+    pub credentials: Arc<dyn CredentialStore>,
     pub events: Arc<dyn EventSink>,
     pub clock: Arc<dyn Clock>,
     pub limiters: Arc<dyn RateLimiterFactory>,
@@ -101,6 +103,8 @@ pub(crate) struct Inner {
     persist_lock: tokio::sync::Mutex<()>,
     pending_checkpoints: Mutex<Vec<Checkpoint>>,
     pub wake: Notify,
+    pub shutdown: CancellationToken,
+    tick_handle: Mutex<Option<JoinHandle<()>>>,
     pub global_limiter: Arc<dyn RateLimiter>,
     pub hosts: Arc<HostLimiter>,
 }
@@ -128,7 +132,11 @@ impl Engine {
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = defaults.download_dir;
         }
-        let settings = settings.normalized();
+        let mut settings = settings.normalized();
+        let migrated_passwords = migrate_plaintext_logins(&mut settings, &*deps.credentials);
+        if migrated_passwords {
+            let _ = deps.store.save_settings(&settings).await;
+        }
         let mut entries = BTreeMap::new();
         for mut record in deps.store.load_unfinished().await? {
             // A download that was running when the process died resumes from its checkpoint.
@@ -137,6 +145,7 @@ impl Engine {
             }
             entries.insert(record.id, Entry { record, run: None });
         }
+        migrate_partial_files(&deps, entries.values().map(|entry| &entry.record)).await;
         let global_limiter = deps.limiters.create(settings.global_speed_limit);
         let hosts = Arc::new(HostLimiter::new(usize::from(settings.max_per_host)));
         let inner = Arc::new(Inner {
@@ -152,10 +161,16 @@ impl Engine {
             persist_lock: tokio::sync::Mutex::new(()),
             pending_checkpoints: Mutex::new(Vec::new()),
             wake: Notify::new(),
+            shutdown: CancellationToken::new(),
+            tick_handle: Mutex::new(None),
             global_limiter,
             hosts,
         });
-        tokio::spawn(tick::run(Arc::clone(&inner)));
+        let tick_task = tokio::spawn(tick::run(Arc::clone(&inner)));
+        *inner
+            .tick_handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(tick_task);
         inner.schedule().await;
         Ok(Self { inner })
     }
@@ -189,7 +204,7 @@ impl Engine {
         let meta = fetcher
             .probe(&SourceRequest {
                 url: primary.clone(),
-                headers: self.inner.settings().headers_for(primary, &new.headers),
+                headers: self.inner.headers_for(primary, &new.headers),
             })
             .await
             .map_err(|error| EngineError::InvalidInput(error.to_string()))?;
@@ -227,7 +242,7 @@ impl Engine {
 
     /// Discards progress and downloads again (e.g. after the source changed).
     pub async fn restart(&self, id: DownloadId) -> Result<(), EngineError> {
-        let path = {
+        let partial = {
             let mut state = self.inner.lock();
             let entry = state
                 .entries
@@ -237,12 +252,12 @@ impl Engine {
                 return Err(EngineError::InvalidInput("download is running".into()));
             }
             entry.record.state = entry.record.state.apply(DownloadEvent::Restart)?;
-            let path = entry.record.target_path();
+            let partial = entry.record.partial_path();
             entry.record.reset_progress();
             entry.record.file_name = None;
-            path
+            partial
         };
-        self.inner.remove_file(path).await;
+        self.inner.remove_file(partial).await;
         self.inner.persist(id).await;
         self.inner.schedule().await;
         Ok(())
@@ -254,13 +269,13 @@ impl Engine {
             return Ok(());
         }
         self.inner.transition(id, DownloadEvent::Cancel).await?;
-        let path = self
+        let partial = self
             .inner
             .lock()
             .entries
             .remove(&id)
-            .and_then(|entry| entry.record.target_path());
-        self.inner.remove_file(path).await;
+            .and_then(|entry| entry.record.partial_path());
+        self.inner.remove_file(partial).await;
         Ok(())
     }
 
@@ -282,7 +297,9 @@ impl Engine {
         let record = record.ok_or(EngineError::NotFound(id))?;
         self.inner.deps.store.delete(id).await?;
         if delete_file {
-            self.inner.remove_file(record.target_path()).await;
+            self.inner
+                .remove_record_files(&record, record.state == DownloadState::Completed)
+                .await;
         }
         self.inner.emit(&LifecycleEvent::Removed(id));
         self.inner.schedule().await;
@@ -350,6 +367,12 @@ impl Engine {
 
     pub fn settings(&self) -> Settings {
         self.inner.settings()
+    }
+
+    /// Resolves request headers for `url`, injecting any matching site login from the OS
+    /// credential store.
+    pub fn headers_for(&self, url: &url::Url, headers: &[Header]) -> Vec<Header> {
+        self.inner.headers_for(url, headers)
     }
 
     /// The current view of one download, finished ones included.
@@ -457,8 +480,33 @@ impl Engine {
         Ok(())
     }
 
+    /// Records or clears a media-combine error on completed group parts so the UI can display
+    /// the failure and offer a manual retry.
+    pub async fn set_group_error(&self, ids: &[DownloadId], error: Option<String>) {
+        let _order = self.inner.persist_lock.lock().await;
+        for id in ids {
+            let Ok(Some(mut record)) = self.inner.deps.store.load(*id).await else {
+                continue;
+            };
+            let Some(group) = record.group.as_mut() else {
+                continue;
+            };
+            group.merge_error.clone_from(&error);
+            if self.inner.deps.store.update(&record).await.is_ok() {
+                self.inner.emit(&LifecycleEvent::Upserted(record.view()));
+            }
+        }
+    }
+
     pub async fn update_settings(&self, settings: Settings) -> Result<Settings, EngineError> {
-        let settings = settings.normalized();
+        let mut settings = settings.normalized();
+        let previous_logins = self.inner.lock().settings.site_logins.clone();
+        sync_site_logins(
+            &previous_logins,
+            &mut settings,
+            &*self.inner.deps.credentials,
+        )
+        .map_err(EngineError::InvalidInput)?;
         self.inner.deps.store.save_settings(&settings).await?;
         {
             let mut state = self.inner.lock();
@@ -469,6 +517,9 @@ impl Engine {
                 settings.global_speed_limit,
                 exhausted,
             ));
+            self.inner
+                .hosts
+                .set_limit(usize::from(settings.max_per_host));
             state.settings = settings.clone();
         }
         self.inner.schedule().await;
@@ -477,6 +528,7 @@ impl Engine {
 
     /// Stops every task with a final checkpoint; running downloads resume on next start.
     pub async fn shutdown(&self) {
+        self.inner.shutdown.cancel();
         let handles: Vec<JoinHandle<()>> = {
             let mut state = self.inner.lock();
             state.shutting_down = true;
@@ -491,10 +543,21 @@ impl Engine {
                 })
                 .collect()
         };
+        self.inner.wake.notify_waiters();
         for handle in handles {
             let _ = handle.await;
         }
+        let tick_handle = self
+            .inner
+            .tick_handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(tick_handle) = tick_handle {
+            let _ = tick_handle.await;
+        }
         self.inner.flush_checkpoints().await;
+        self.inner.deps.store.close().await;
     }
 }
 
@@ -505,6 +568,13 @@ impl Inner {
 
     pub(crate) fn settings(&self) -> Settings {
         self.lock().settings.clone()
+    }
+
+    pub(crate) fn headers_for(&self, url: &url::Url, headers: &[Header]) -> Vec<Header> {
+        let settings = self.settings();
+        settings.headers_for_with(url, headers, |host, username| {
+            self.deps.credentials.get(host, username)
+        })
     }
 
     pub(crate) fn emit(&self, event: &LifecycleEvent) {
@@ -639,6 +709,13 @@ impl Inner {
         let Some(path) = path else { return };
         let storage = Arc::clone(&self.deps.storage);
         let _ = tokio::task::spawn_blocking(move || storage.remove(&path)).await;
+    }
+
+    async fn remove_record_files(&self, record: &DownloadRecord, completed: bool) {
+        self.remove_file(record.partial_path()).await;
+        if completed {
+            self.remove_file(record.target_path()).await;
+        }
     }
 
     /// Called by a task once the file exists and the name and size are known.
@@ -811,15 +888,16 @@ impl Inner {
         let Some((record, intent)) = self.apply_result(final_record, &outcome) else {
             return;
         };
+        let finalized = matches!(outcome, Outcome::Completed);
         if let Some(StopIntent::Remove { delete_file }) = intent {
             let _ = self.deps.store.delete(id).await;
             if delete_file {
-                self.remove_file(record.target_path()).await;
+                self.remove_record_files(&record, finalized).await;
             }
             self.emit(&LifecycleEvent::Removed(id));
         } else {
             if record.state == DownloadState::Cancelled {
-                self.remove_file(record.target_path()).await;
+                self.remove_record_files(&record, finalized).await;
             }
             let _ = self.deps.store.update(&record).await;
             self.emit(&LifecycleEvent::Upserted(record.view()));
@@ -868,5 +946,184 @@ impl Inner {
             state.entries.remove(&id);
         }
         Some((snapshot, intent))
+    }
+}
+
+/// Moves any pre-existing plaintext passwords out of `Settings` into the credential store on
+/// startup; returns `true` when `settings` was scrubbed and should be re-saved. Logins without a
+/// plaintext password keep their stored `has_password`, so the keychain is not read at startup
+/// (an unsigned app would otherwise be asked for keychain access after every update).
+fn migrate_plaintext_logins(settings: &mut Settings, credentials: &dyn CredentialStore) -> bool {
+    let mut scrubbed = false;
+    for login in &mut settings.site_logins {
+        let host = login.normalized_host();
+        if host.is_empty() || login.password.is_empty() {
+            continue;
+        }
+        if credentials
+            .set(&host, login.username.trim(), &login.password)
+            .is_ok()
+        {
+            login.password.clear();
+            login.has_password = true;
+            scrubbed = true;
+        }
+    }
+    scrubbed
+}
+
+/// Stores new/updated passwords in `credentials`, scrubs them from `settings` before SQLite
+/// persistence, and deletes credentials of removed site logins. `has_password` comes from the
+/// previous settings, never from the UI, and the keychain is not read.
+fn sync_site_logins(
+    previous: &[crate::domain::SiteLogin],
+    settings: &mut Settings,
+    credentials: &dyn CredentialStore,
+) -> Result<(), String> {
+    let same = |a: &crate::domain::SiteLogin, b: &crate::domain::SiteLogin| {
+        a.normalized_host() == b.normalized_host() && a.username.trim() == b.username.trim()
+    };
+    settings
+        .site_logins
+        .retain(|login| !login.normalized_host().is_empty());
+    for login in &mut settings.site_logins {
+        let host = login.normalized_host();
+        let username = login.username.trim().to_owned();
+        login.host.clone_from(&host);
+        login.username.clone_from(&username);
+        if login.password.is_empty() {
+            login.has_password = previous
+                .iter()
+                .any(|old| old.has_password && same(old, login));
+        } else {
+            credentials.set(&host, &username, &login.password)?;
+            login.password.clear();
+            login.has_password = true;
+        }
+    }
+    for old in previous {
+        let kept = settings
+            .site_logins
+            .iter()
+            .any(|current| same(current, old));
+        if !kept && !old.normalized_host().is_empty() {
+            credentials.delete(&old.normalized_host(), old.username.trim());
+        }
+    }
+    Ok(())
+}
+
+const PARTIALS_MIGRATED: &str = "partial_files_v1";
+
+/// Before 0.1.7 unfinished downloads were written under their final name. Once, on the first
+/// start of a version with `.hizir` partial files, those files are renamed so they resume. It
+/// runs only once (a stored flag), so a same-named file that appears later is never mistaken
+/// for a partial download and touched.
+async fn migrate_partial_files<'a>(
+    deps: &EngineDeps,
+    records: impl Iterator<Item = &'a DownloadRecord>,
+) {
+    if deps
+        .store
+        .load_flag(PARTIALS_MIGRATED)
+        .await
+        .unwrap_or(true)
+    {
+        return;
+    }
+    let moves: Vec<_> = records
+        .filter(|record| record.has_progress())
+        .filter_map(|record| Some((record.target_path()?, record.partial_path()?)))
+        .collect();
+    let storage = Arc::clone(&deps.storage);
+    let _ = tokio::task::spawn_blocking(move || {
+        for (legacy, partial) in moves {
+            // A file that cannot be renamed simply downloads again from the start.
+            if !storage.exists(&partial) && storage.exists(&legacy) {
+                let _ = storage.rename(&legacy, &partial);
+            }
+        }
+    })
+    .await;
+    let _ = deps.store.save_flag(PARTIALS_MIGRATED).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashMap, sync::Mutex};
+
+    use super::*;
+    use crate::domain::SiteLogin;
+
+    #[derive(Default)]
+    struct Keys(Mutex<HashMap<(String, String), String>>);
+
+    impl CredentialStore for Keys {
+        fn get(&self, _: &str, _: &str) -> Option<String> {
+            panic!("the keychain must not be read when settings are saved");
+        }
+        fn set(&self, host: &str, user: &str, password: &str) -> Result<(), String> {
+            self.0
+                .lock()
+                .unwrap()
+                .insert((host.into(), user.into()), password.into());
+            Ok(())
+        }
+        fn delete(&self, host: &str, user: &str) {
+            self.0.lock().unwrap().remove(&(host.into(), user.into()));
+        }
+    }
+
+    fn login(host: &str, password: &str, has_password: bool) -> SiteLogin {
+        SiteLogin {
+            host: host.into(),
+            username: "u".into(),
+            password: password.into(),
+            has_password,
+        }
+    }
+
+    #[test]
+    fn saving_logins_stores_new_passwords_and_keeps_the_saved_flag() {
+        let keys = Keys::default();
+        let previous = [login("a.com", "", true), login("gone.com", "", true)];
+        keys.set("gone.com", "u", "old").unwrap();
+        let mut settings = Settings {
+            // The UI cannot claim a password exists for a new site.
+            site_logins: vec![
+                login("A.com ", "", false),
+                login("b.com", "secret", false),
+                login("c.com", "", true),
+            ],
+            ..Settings::default()
+        };
+        sync_site_logins(&previous, &mut settings, &keys).unwrap();
+        let flags: Vec<_> = settings
+            .site_logins
+            .iter()
+            .map(|login| {
+                (
+                    login.host.as_str(),
+                    login.has_password,
+                    login.password.is_empty(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            flags,
+            [
+                ("a.com", true, true),
+                ("b.com", true, true),
+                ("c.com", false, true)
+            ]
+        );
+        let stored = keys.0.lock().unwrap();
+        assert_eq!(
+            stored
+                .get(&("b.com".into(), "u".into()))
+                .map(String::as_str),
+            Some("secret")
+        );
+        assert!(!stored.contains_key(&("gone.com".into(), "u".into())));
     }
 }

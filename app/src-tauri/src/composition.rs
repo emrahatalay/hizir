@@ -9,7 +9,8 @@ use hizir_core::{
 };
 use hizir_infra::{
     FfmpegMuxer, HttpConfig, HttpFetcher, LocalStorage, ManifestResolver, SegmentedFetcher,
-    SqliteStore, StandardDigests, SystemClock, TokenBucketFactory, ToolFinder, YtDlpResolver,
+    SqliteStore, StandardDigests, SystemClock, SystemCredentialStore, TokenBucketFactory,
+    ToolFinder, YtDlpResolver,
 };
 use tauri::{AppHandle, Manager};
 
@@ -44,6 +45,7 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
             .register(Arc::new(fetcher.clone())),
         storage: Arc::new(LocalStorage),
         store: store.clone(),
+        credentials: Arc::new(SystemCredentialStore::new(&data_dir)),
         events: Arc::new(tap),
         clock: Arc::new(SystemClock),
         limiters: Arc::new(TokenBucketFactory),
@@ -54,11 +56,13 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
     sink.attach(engine.clone());
 
     let tools = ToolFinder::system();
+    let ytdlp = Arc::new(YtDlpResolver::new(tools.clone()));
+    ytdlp.set_proxy(saved.as_ref().and_then(|settings| settings.proxy.clone()));
     let failures = sink.clone();
     let media_deps = MediaDeps {
         resolvers: vec![
             Arc::new(ManifestResolver::new(fetcher.clone())),
-            Arc::new(YtDlpResolver::new(tools.clone())),
+            Arc::clone(&ytdlp) as Arc<dyn hizir_core::ports::MediaResolver>,
         ],
         muxer: Arc::new(FfmpegMuxer::new(tools)),
         jobs: store,
@@ -76,9 +80,12 @@ pub fn build(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
         engine,
         sink,
         media,
+        ytdlp,
+        tray: std::sync::OnceLock::new(),
         offers: Arc::default(),
         link_offers: Arc::default(),
         pages: Arc::new(fetcher),
+        grab_cancel: std::sync::Mutex::new(None),
         updates: Arc::default(),
     })
 }

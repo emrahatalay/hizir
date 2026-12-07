@@ -61,3 +61,16 @@ jobs:
         working-directory: app
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # The frontend's IPC types are generated from Rust; a stale copy fails the build.
+      - name: Generated TypeScript types are up to date
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo test -p hizir-core --features ts
+          cargo test -p hizir-desktop --features ts
+          changed=$(git status --porcelain -- app/src/lib/api/bindings)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "::error::Run scripts/check.sh (or the two ts commands) and commit app/src/lib/api/bindings"
+            exit 1
+          fi

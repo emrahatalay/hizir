@@ -1,33 +1,46 @@
 //! Presents the segments of an HLS media playlist or a DASH representation as one virtual
-//! file (init segment followed by every media segment). When every part's size is known the
-//! file has a size and accepts ranges, so the engine downloads it over parallel connections
-//! like any other file; a range is served by fetching the parts it covers in order.
+//! file (init segment followed by every media segment). Short or byte-range manifests learn
+//! exact sizes upfront for byte-range splitting; long segment lists skip thousands of upfront
+//! HTTP probes and instead prefetch segments in parallel in order.
 
 use std::{
     collections::{HashMap, VecDeque},
-    future::Future,
+    future::{Future, poll_fn},
     pin::Pin,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     task::{Context, Poll},
 };
 
 use async_trait::async_trait;
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use futures_core::Stream;
 use hizir_core::{
     domain::{ByteRange, FetchError, Header, RemoteMeta, SourceRequest, Validator},
     ports::{ByteStream, Fetcher},
 };
-use tokio::{sync::OnceCell, task::JoinSet};
+use tokio::{
+    sync::OnceCell,
+    task::{JoinHandle, JoinSet},
+};
 use url::Url;
 
 use super::{Part, StreamUrl, dash, fetch_text, hls, parse_stream_url};
 use crate::HttpFetcher;
 
-/// Concurrent size probes while building a layout.
+/// Concurrent size probes while building a layout for small playlists.
 const PROBE_CONCURRENCY: usize = 16;
 const PROBE_ATTEMPTS: usize = 3;
-/// Layouts kept in memory; one per stream being downloaded is enough.
+/// Playlists with more unprobed segments skip upfront probing (avoiding thousands of probes and
+/// CDN rate limits) and stream with bounded segment-level prefetch concurrency. Such a stream
+/// has no size, so it cannot be split or resumed; 600 segments (an hour of 6 s segments, about
+/// 4 s of probing at 16 at a time) keeps ordinary videos on the resumable path.
+const MAX_UPFRONT_PROBES: usize = 600;
+/// Concurrent segment downloads when streaming a long unprobed playlist.
+const SEGMENT_PREFETCH: usize = 6;
+/// Layouts kept in memory (LRU eviction).
 const CACHE_LIMIT: usize = 64;
 
 #[derive(Debug)]
@@ -97,11 +110,18 @@ struct Piece {
 
 type LayoutCell = Arc<OnceCell<Arc<Layout>>>;
 
+#[derive(Debug)]
+struct CachedLayout {
+    last_used: u64,
+    cell: LayoutCell,
+}
+
 /// Fetcher for `hls+http(s)://` and `dash+http(s)://` stream URLs.
 #[derive(Debug, Clone)]
 pub struct SegmentedFetcher {
     http: HttpFetcher,
-    layouts: Arc<Mutex<HashMap<String, LayoutCell>>>,
+    layouts: Arc<Mutex<HashMap<String, CachedLayout>>>,
+    clock: Arc<AtomicU64>,
 }
 
 impl SegmentedFetcher {
@@ -109,20 +129,51 @@ impl SegmentedFetcher {
         Self {
             http,
             layouts: Arc::default(),
+            clock: Arc::default(),
         }
     }
 
     async fn layout(&self, source: &SourceRequest) -> Result<Arc<Layout>, FetchError> {
-        let cell = {
-            let mut layouts = self.layouts.lock().unwrap_or_else(PoisonError::into_inner);
-            if layouts.len() >= CACHE_LIMIT && !layouts.contains_key(source.url.as_str()) {
-                layouts.clear();
+        let cell = self.touch_cache(source.url.as_str());
+        match cell.get_or_try_init(|| self.build(source)).await {
+            Ok(layout) => Ok(Arc::clone(layout)),
+            Err(error) => {
+                let mut layouts = self.layouts.lock().unwrap_or_else(PoisonError::into_inner);
+                if layouts
+                    .get(source.url.as_str())
+                    .is_some_and(|entry| Arc::ptr_eq(&entry.cell, &cell))
+                {
+                    layouts.remove(source.url.as_str());
+                }
+                Err(error)
             }
-            layouts.entry(source.url.to_string()).or_default().clone()
-        };
-        cell.get_or_try_init(|| self.build(source))
-            .await
-            .map(Arc::clone)
+        }
+    }
+
+    fn touch_cache(&self, key: &str) -> LayoutCell {
+        let tick = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut layouts = self.layouts.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = layouts.get_mut(key) {
+            entry.last_used = tick;
+            return Arc::clone(&entry.cell);
+        }
+        if layouts.len() >= CACHE_LIMIT
+            && let Some(oldest) = layouts
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(candidate, _)| candidate.clone())
+        {
+            layouts.remove(&oldest);
+        }
+        let cell = LayoutCell::default();
+        layouts.insert(
+            key.to_owned(),
+            CachedLayout {
+                last_used: tick,
+                cell: Arc::clone(&cell),
+            },
+        );
+        cell
     }
 
     async fn build(&self, source: &SourceRequest) -> Result<Arc<Layout>, FetchError> {
@@ -138,23 +189,29 @@ impl SegmentedFetcher {
                     .await?
             }
         };
-        let sizes = self.sizes(&parts, &source.headers).await?;
-        let ranges = sizes
-            .iter()
-            .all(|size| size.is_some_and(|(_, ranges)| ranges));
-        let ends = sizes
-            .iter()
-            .map(|size| size.map(|(length, _)| length))
-            .collect::<Option<Vec<u64>>>()
-            .map(|lengths| {
-                lengths
-                    .iter()
-                    .scan(0u64, |total, length| {
-                        *total += length;
-                        Some(*total)
-                    })
-                    .collect()
-            });
+        let unprobed = parts.iter().filter(|part| part.range.is_none()).count();
+        let (ends, ranges) = if unprobed > MAX_UPFRONT_PROBES {
+            (None, false)
+        } else {
+            let sizes = self.sizes(&parts, &source.headers).await?;
+            let ranges = sizes
+                .iter()
+                .all(|size| size.is_some_and(|(_, ranges)| ranges));
+            let ends = sizes
+                .iter()
+                .map(|size| size.map(|(length, _)| length))
+                .collect::<Option<Vec<u64>>>()
+                .map(|lengths| {
+                    lengths
+                        .iter()
+                        .scan(0u64, |total, length| {
+                            *total += length;
+                            Some(*total)
+                        })
+                        .collect()
+                });
+            (ends, ranges)
+        };
         Ok(Arc::new(Layout {
             parts,
             ends,
@@ -287,6 +344,14 @@ impl Fetcher for SegmentedFetcher {
     ) -> Result<ByteStream, FetchError> {
         let layout = self.layout(source).await?;
         let pieces = layout.pieces(range)?;
+        if range.is_none() && pieces.len() > 1 {
+            return Ok(Box::pin(PrefetchChain::new(
+                self.http.clone(),
+                source.headers.clone(),
+                pieces,
+                SEGMENT_PREFETCH,
+            )));
+        }
         Ok(Box::pin(Chain {
             http: self.http.clone(),
             headers: source.headers.clone(),
@@ -294,6 +359,133 @@ impl Fetcher for SegmentedFetcher {
             state: State::Idle,
         }))
     }
+}
+
+/// Downloads segments in parallel within a bounded sliding window while yielding them strictly
+/// in order, used when a long playlist skips upfront byte-range probing.
+struct PrefetchChain {
+    http: HttpFetcher,
+    headers: Vec<Header>,
+    pending: VecDeque<Piece>,
+    inflight: VecDeque<JoinHandle<Result<Bytes, FetchError>>>,
+    concurrency: usize,
+    done: bool,
+}
+
+impl PrefetchChain {
+    fn new(
+        http: HttpFetcher,
+        headers: Vec<Header>,
+        pending: VecDeque<Piece>,
+        concurrency: usize,
+    ) -> Self {
+        let mut chain = Self {
+            http,
+            headers,
+            pending,
+            inflight: VecDeque::new(),
+            concurrency: concurrency.max(1),
+            done: false,
+        };
+        chain.fill();
+        chain
+    }
+
+    fn fill(&mut self) {
+        while !self.done && self.inflight.len() < self.concurrency {
+            let Some(piece) = self.pending.pop_front() else {
+                break;
+            };
+            let http = self.http.clone();
+            let headers = self.headers.clone();
+            self.inflight
+                .push_back(tokio::spawn(fetch_piece(http, headers, piece)));
+        }
+    }
+}
+
+impl Drop for PrefetchChain {
+    fn drop(&mut self) {
+        for handle in &self.inflight {
+            handle.abort();
+        }
+    }
+}
+
+impl Stream for PrefetchChain {
+    type Item = Result<Bytes, FetchError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = &mut *self;
+        if this.done {
+            return Poll::Ready(None);
+        }
+        this.fill();
+        let Some(front) = this.inflight.front_mut() else {
+            this.done = true;
+            return Poll::Ready(None);
+        };
+        match Pin::new(front).poll(context) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(joined) => {
+                this.inflight.pop_front();
+                match joined {
+                    Ok(Ok(bytes)) => {
+                        this.fill();
+                        Poll::Ready(Some(Ok(bytes)))
+                    }
+                    Ok(Err(error)) => {
+                        this.done = true;
+                        for handle in this.inflight.drain(..) {
+                            handle.abort();
+                        }
+                        Poll::Ready(Some(Err(error)))
+                    }
+                    Err(error) => {
+                        this.done = true;
+                        for handle in this.inflight.drain(..) {
+                            handle.abort();
+                        }
+                        Poll::Ready(Some(Err(FetchError::Network(format!(
+                            "segment task: {error}"
+                        )))))
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn fetch_piece(
+    http: HttpFetcher,
+    headers: Vec<Header>,
+    piece: Piece,
+) -> Result<Bytes, FetchError> {
+    let request = SourceRequest {
+        url: piece.url,
+        headers,
+    };
+    let mut attempt = 1;
+    loop {
+        match read_piece(&http, &request, piece.range).await {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) if error.is_retryable() && attempt < PROBE_ATTEMPTS => attempt += 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+async fn read_piece(
+    http: &HttpFetcher,
+    request: &SourceRequest,
+    range: Option<ByteRange>,
+) -> Result<Bytes, FetchError> {
+    let mut stream = http.fetch(request, range, None).await?;
+    let mut buffer = BytesMut::new();
+    while let Some(chunk) = poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        buffer.extend_from_slice(&chunk?);
+    }
+    Ok(buffer.freeze())
 }
 
 /// Probes one part, retrying transient failures.
@@ -438,5 +630,22 @@ mod tests {
         assert_eq!(layout.size(), None);
         assert!(layout.pieces(Some(ByteRange::new(0, 10))).is_err());
         assert_eq!(layout.pieces(None).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn lru_evicts_only_the_least_recently_used_entry() {
+        let fetcher =
+            SegmentedFetcher::new(HttpFetcher::new(&crate::HttpConfig::default()).unwrap());
+        for index in 0..CACHE_LIMIT {
+            let _ = fetcher.touch_cache(&format!("https://cdn.test/{index}.m3u8"));
+        }
+        // Touch entry 0 so entry 1 becomes the oldest.
+        let _ = fetcher.touch_cache("https://cdn.test/0.m3u8");
+        let _ = fetcher.touch_cache("https://cdn.test/new.m3u8");
+        let layouts = fetcher.layouts.lock().unwrap();
+        assert_eq!(layouts.len(), CACHE_LIMIT);
+        assert!(layouts.contains_key("https://cdn.test/0.m3u8"));
+        assert!(!layouts.contains_key("https://cdn.test/1.m3u8"));
+        assert!(layouts.contains_key("https://cdn.test/new.m3u8"));
     }
 }

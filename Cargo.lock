@@ -1992,8 +1992,10 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "ts-rs",
  "url",
 ]
 
@@ -2011,6 +2013,7 @@ dependencies = [
  "reqwest",
  "roxmltree",
  "rusqlite",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.11.3",

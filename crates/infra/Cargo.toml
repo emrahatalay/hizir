@@ -10,26 +10,29 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-tempfile = "3.27.0"
-async-trait = "0.1.92"
-bytes = "1.12.2"
+tempfile.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 fs4 = "1.1.1"
-futures-core = "0.3.34"
-hizir-core = { version = "0.1.0", path = "../core" }
+futures-core.workspace = true
+hizir-core.workspace = true
 md-5 = "0.11.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "hickory-dns", "socks", "system-proxy"] }
 roxmltree = "0.21.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
-serde = "1.0.229"
-serde_json = "1.0.154"
-sha2 = "0.11.3"
-tokio = { version = "1.54.1", default-features = false, features = ["sync", "time", "rt", "process", "io-util"] }
-tracing = "0.1.44"
-url = "2.5.9"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["sync", "time", "rt", "process", "io-util"] }
+tracing.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
+
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["full"] }
+tokio = { workspace = true, features = ["full"] }

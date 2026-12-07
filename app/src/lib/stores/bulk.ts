@@ -12,10 +12,11 @@ const can: Record<Action, RowState[]> = {
   pause: ["running", "queued"],
   resume: ["paused", "failed", "cancelled"],
   restart: ["failed", "cancelled", "completed"],
+  retryMerge: ["mergeFailed"],
   cancel: ["running", "queued", "paused", "failed"],
-  remove: ["queued", "running", "paused", "failed", "cancelled", "completed"],
+  remove: ["queued", "running", "paused", "failed", "mergeFailed", "cancelled", "completed"],
   open: ["completed"],
-  reveal: ["completed", "running", "paused", "failed"],
+  reveal: ["completed", "running", "paused", "failed", "mergeFailed"],
 };
 
 export function allowed(items: Item[], action: Action): Item[] {
@@ -97,6 +98,14 @@ export function rowMenu(items: Item[]): MenuItem[] {
       disabled: !has("restart"),
       onselect: () => void performOn(items, "restart"),
     },
+    ...(has("retryMerge")
+      ? [
+          {
+            label: t("action.retryMerge"),
+            onselect: () => void performOn(items, "retryMerge"),
+          } satisfies MenuItem,
+        ]
+      : []),
     { kind: "separator" },
     ...queueOptions().map((option): MenuItem => ({
       kind: "check",

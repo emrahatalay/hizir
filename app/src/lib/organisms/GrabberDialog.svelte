@@ -8,6 +8,7 @@
   import FormField from "../molecules/FormField.svelte";
   import { api } from "../api/client";
   import type { GrabOptions } from "../api/bindings/GrabOptions";
+  import type { GrabProgress } from "../api/bindings/GrabProgress";
   import { t } from "../i18n/index.svelte";
   import { ui } from "../stores/ui.svelte";
 
@@ -22,6 +23,7 @@
   let depth = $state("1");
   let busy = $state(false);
   let error = $state("");
+  let progress = $state<GrabProgress | null>(null);
 
   const valid = $derived(/^https?:\/\/\S+$/i.test(options.url.trim()));
   const depths = $derived(
@@ -44,6 +46,10 @@
     if (!valid || busy) return;
     busy = true;
     error = "";
+    progress = null;
+    const stopListening = await api.onGrabProgress((next) => {
+      progress = next;
+    });
     try {
       const found = await api.grabSite({
         ...$state.snapshot(options),
@@ -51,17 +57,35 @@
         depth: Number(depth),
         maxPages: Math.max(1, Math.min(500, Number(options.maxPages) || 50)),
       });
+      if (found === null) return;
       if (found === 0) error = t("grabber.none");
       else ui.grabberOpen = false;
     } catch (failure) {
       error = String(failure);
     } finally {
+      stopListening();
       busy = false;
+      progress = null;
+    }
+  }
+
+  function cancelOrClose(): void {
+    if (busy) {
+      void api.cancelGrab();
+    } else {
+      ui.grabberOpen = false;
     }
   }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (ui.grabberOpen = false)} aria-labelledby="grabber-title">
+<dialog
+  bind:this={dialog}
+  onclose={() => {
+    if (busy) void api.cancelGrab();
+    ui.grabberOpen = false;
+  }}
+  aria-labelledby="grabber-title"
+>
   <form
     class="body"
     onsubmit={(event) => {
@@ -97,8 +121,14 @@
     </FormField>
     <Toggle bind:checked={options.sameSite} label={t("grabber.sameSite")} />
     <footer>
-      {#if busy}<span class="busy">{t("grabber.busy")}</span>{/if}
-      <Button variant="ghost" label={t("add.cancel")} onclick={() => (ui.grabberOpen = false)} />
+      {#if busy}
+        <span class="busy">
+          {progress
+            ? t("grabber.progress", { pages: progress.pages, files: progress.files })
+            : t("grabber.busy")}
+        </span>
+      {/if}
+      <Button variant="ghost" label={t("add.cancel")} onclick={cancelOrClose} />
       <Button
         type="submit"
         variant="primary"

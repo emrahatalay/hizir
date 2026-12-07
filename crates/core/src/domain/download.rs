@@ -44,12 +44,15 @@ pub struct Checksum {
 /// single row named `name`; the group is cleared once they are combined.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, optional_fields))]
 pub struct DownloadGroup {
     /// Unique per group.
     pub key: String,
     /// File name of the combined result.
     pub name: String,
+    /// Set when combining the finished parts failed; cleared when retrying or combined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_error: Option<String>,
 }
 
 /// What is known about a download before it is added (the information dialog).
@@ -116,11 +119,25 @@ pub struct DownloadRecord {
     pub queue: u32,
 }
 
+/// Suffix appended to in-progress files until download and verification succeed.
+pub const PARTIAL_EXTENSION: &str = "hizir";
+
+/// Temporary on-disk name used while a download is still unfinished.
+pub fn partial_file_name(file_name: &str) -> String {
+    format!("{file_name}.{PARTIAL_EXTENSION}")
+}
+
 impl DownloadRecord {
     pub fn target_path(&self) -> Option<PathBuf> {
         self.file_name
             .as_ref()
             .map(|name| self.directory.join(name))
+    }
+
+    pub fn partial_path(&self) -> Option<PathBuf> {
+        self.file_name
+            .as_ref()
+            .map(|name| self.directory.join(partial_file_name(name)))
     }
 
     /// Has a file been created and partly downloaded already?

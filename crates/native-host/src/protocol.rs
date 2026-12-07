@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 pub enum Request {
     /// Is the app reachable, and does it want browser downloads?
     Ping,
+    /// Open or focus the main window of an already running instance.
+    Show,
     /// Hand a download over to the app.
     Download(BrowserDownload),
     /// List the qualities of a media stream or video page (answer in `Response::media`).
